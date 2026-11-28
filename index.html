@@ -218,6 +218,7 @@ function reloadSoon() { clearTimeout(reloadT); reloadT = setTimeout(load, 250); 
 async function runStep(step) {
   if (S.busy) return;
   S.busy = true; render();
+  toast('Working…');
   try {
     const { data: { session } } = await db.auth.getSession();
     const r = await fetch(SB_URL + '/functions/v1/runner', {
@@ -241,6 +242,7 @@ async function approve(step) {
 async function simulate(scenario, launchId) {
   if (S.busy) return;
   S.busy = true; render();
+  toast('Working… pretending it happened in Shopify');
   try {
     const { data: { session } } = await db.auth.getSession();
     const r = await fetch(SB_URL + '/functions/v1/runner', {
