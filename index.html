@@ -96,6 +96,16 @@ dialog::backdrop{background:rgba(23,23,26,.35)}
 .dlgfoot{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
 .note{font-size:12px;color:var(--muted);font-weight:400}
 .empty{font-size:13px;color:var(--faint);padding:4px}
+.tray{margin-bottom:12px;padding:12px;border-radius:14px;border:1px dashed #CFCFCB;background:var(--surface)}
+.trayhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;margin:0 2px 10px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.trayhead span{text-transform:none;letter-spacing:0;font-weight:500}
+.traycards{display:flex;gap:8px;flex-wrap:wrap}
+.traycards .card{width:240px;max-width:100%}
+.src{display:inline-block;margin-left:6px;font-size:10px;font-weight:700;letter-spacing:.04em;padding:1px 6px;border-radius:6px;background:#E3F1E0;color:#2E6B1F;vertical-align:1px}
+.facts{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.facts small{display:block;color:var(--muted);font-size:12px}
+.demo{margin-top:16px;padding:12px 14px;border-radius:12px;background:#FAFAF8;border:1px dashed var(--line);display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.demo b{font-size:13px;margin-right:4px}
 @media (max-width:640px){
   .steps{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:16px}
   .log .at{flex-basis:96px}
@@ -181,7 +191,7 @@ async function load() {
   const from = addDays(S.weekStart, -7).toISOString();
   const to = addDays(S.weekStart, 14).toISOString();
   const [l, c] = await Promise.all([
-    db.from('launches').select('*').gte('go_live_at', from).lt('go_live_at', to).order('go_live_at'),
+    db.from('launches').select('*').or(`go_live_at.is.null,and(go_live_at.gte.${from},go_live_at.lt.${to})`).order('go_live_at', { nullsFirst: true }),
     db.from('connectors').select('*').order('name'),
   ]);
   S.launches = l.data ?? [];
@@ -227,16 +237,39 @@ async function approve(step) {
   if (error) toast(error.message, true); else toast('Approved: ' + step.label);
   await load();
 }
+// Practice only: pretend something happened in Shopify, so the demo shows the board reacting by itself.
+async function simulate(scenario, launchId) {
+  if (S.busy) return;
+  S.busy = true; render();
+  try {
+    const { data: { session } } = await db.auth.getSession();
+    const r = await fetch(SB_URL + '/functions/v1/runner', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({ action: 'simulate_shopify', scenario, launch_id: launchId }),
+    });
+    const out = await r.json();
+    if (out.error) toast(out.error, true);
+    else {
+      toast(out.message);
+      if (out.launch_id) { S.sel = out.launch_id; S.showLog = false; }
+      const { data } = await db.from('launches').select('go_live_at').eq('id', S.sel).single();
+      if (data?.go_live_at) S.weekStart = mondayOf(data.go_live_at);
+    }
+  } catch (e) { toast('Something went wrong: ' + e.message, true); }
+  S.busy = false;
+  await load();
+}
 async function moveLaunch(id, dayIndex) {
   const l = S.launches.find((x) => x.id === id);
   if (!l) return;
-  const old = new Date(l.go_live_at);
-  const tp = pt(addDays(S.weekStart, dayIndex)), op = pt(old);
+  const old = l.go_live_at ? new Date(l.go_live_at) : null; // no date yet: lands at 6:00 AM
+  const tp = pt(addDays(S.weekStart, dayIndex)), op = old ? pt(old) : { h: 6, min: 0 };
   const target = ptToUtc(tp.y, tp.m, tp.d, op.h, op.min);
-  if (sameDay(old, target)) return;
+  if (old && sameDay(old, target)) return;
   if (target < new Date()) { toast("Can't move a launch into the past.", true); return; }
   const row = { go_live_at: target.toISOString() };
-  if (l.ends_at) row.ends_at = new Date(new Date(l.ends_at).getTime() + (target - old)).toISOString(); // sale length stays the same
+  if (l.ends_at && old) row.ends_at = new Date(new Date(l.ends_at).getTime() + (target - old)).toISOString(); // sale length stays the same
   const { error } = await db.from('launches').update(row).eq('id', id);
   if (error) { toast(error.message, true); return; }
   S.sel = id;
@@ -254,7 +287,7 @@ function render() {
     app.innerHTML = `<div class="center"><div class="signin"><h2>Not on the list yet</h2><p class="muted">${esc(S.session.user.email)} isn't allowed on the Launch Board. Ask Josh to add you.</p><button class="second" data-act="signout">Sign out</button></div></div>`;
     return;
   }
-  app.innerHTML = `<div class="wrap">${headerHTML()}<div class="scroller"><div class="grid">${daysHTML()}</div></div>${panelHTML()}</div>`;
+  app.innerHTML = `<div class="wrap">${headerHTML()}${trayHTML()}<div class="scroller"><div class="grid">${daysHTML()}</div></div>${panelHTML()}</div>`;
 }
 
 function signinHTML() {
@@ -283,9 +316,20 @@ function headerHTML() {
         <button class="ghost" data-act="today">Today</button>
       </div></div>
     <div class="row">${pill}
+      ${demoOK() ? `<button class="ghost" data-sim="new_products"${S.busy ? ' disabled' : ''} title="Practice only. Pretends 2 new draft products were added in Shopify.">Simulate Shopify</button>` : ''}
       <button class="primary" data-act="add">${ICON.plus} Add launch</button>
       <button class="link" data-act="signout" title="${esc(S.session.user.email)}">Sign out</button>
     </div></header>`;
+}
+
+const demoOK = () => S.admin && !S.connectors.some((c) => c.name === 'shopify' && c.mode === 'live');
+const dated = () => S.launches.filter((l) => l.go_live_at);
+
+function trayHTML() {
+  const u = S.launches.filter((l) => !l.go_live_at);
+  if (!u.length) return '';
+  return `<div class="tray" data-tray><div class="trayhead">No date yet <span>Drag onto a day, or Shopify gives it a date by itself</span></div>
+    <div class="traycards">${u.map(cardHTML).join('')}</div></div>`;
 }
 
 function daysHTML() {
@@ -293,9 +337,9 @@ function daysHTML() {
   let html = '';
   for (let i = 0; i < 7; i++) {
     const day = addDays(S.weekStart, i);
-    const cards = S.launches.filter((l) => sameDay(new Date(l.go_live_at), day)).map(cardHTML).join('');
+    const cards = dated().filter((l) => sameDay(new Date(l.go_live_at), day)).map(cardHTML).join('');
     const chips = [];
-    S.launches.forEach((l) => {
+    dated().forEach((l) => {
       if (sameDay(new Date(l.go_live_at), day)) return;
       stepsOf(l.id).filter((s) => CHIP_STEPS.includes(s.key) && s.due_at && sameDay(new Date(s.due_at), day)).forEach((s) => {
         const c = stateColors(s.status, TYPES[l.type]);
@@ -319,12 +363,13 @@ function cardHTML(l) {
     const bg = s.status === 'done' ? ty.fg : s.status === 'todo' ? '#1F5EFF' : s.status === 'waiting' ? '#7A4D00' : s.status === 'failed' ? '#B3261E' : '';
     return `<span${bg ? ` style="background:${bg}"` : ''}></span>`;
   }).join('');
-  const wait = S.admin && S.priv[l.id] ? `<span class="wait">${esc(S.priv[l.id])}</span>` : '';
+  const w = l.waiting_on ? 'Waiting on ' + l.waiting_on.replace(/^waiting on /i, '').replace(/^./, (c) => c.toLowerCase()) : S.admin && S.priv[l.id];
+  const wait = w ? `<span class="wait">${esc(w)}</span>` : '';
   const failed = st.some((s) => s.status === 'failed') ? `<span class="wait" style="background:var(--failBg);color:var(--failText)">Needs a look</span>` : '';
   return `<button class="card${S.sel === l.id ? ' sel' : ''}${S.drag === l.id ? ' drag' : ''}" draggable="true" data-launch="${l.id}" aria-pressed="${S.sel === l.id}" style="background:${ty.bg}">
-    <span class="tag" style="color:${ty.fg}">${ty.label}</span>
+    <span class="tag" style="color:${ty.fg}">${ty.label}${l.source === 'shopify' ? '<span class="src">SHOPIFY</span>' : ''}</span>
     <span class="cname">${esc(l.name)}</span>
-    <span class="ctime">${fTime(l.go_live_at)}</span>
+    <span class="ctime">${l.go_live_at ? fTime(l.go_live_at) : 'No date yet'}</span>
     <span class="segs" role="img" aria-label="${done} of 6 steps done">${segs}</span>${wait}${failed}</button>`;
 }
 
@@ -332,6 +377,7 @@ function actionFor(l, st) {
   const s = current(st);
   if (!s) return { html: `<span class="muted">All done. Live check passed.</span>` };
   const busy = S.busy ? ' disabled' : '';
+  if (!l.go_live_at) return { html: `<span class="muted">${l.source === 'shopify' ? 'Waiting on Shopify for a publish date. Everything up to Email + SMS runs by itself once it\'s set.' : 'No go-live date yet. Drag it onto a day.'}</span>` };
   if (s.status === 'locked') return { html: `<span class="muted">Waiting on the step before.</span>` };
   if (s.key === 'live_check') {
     return { html: `<span class="muted">${s.status === 'failed' ? esc(s.detail?.note || 'Live check failed.') : 'Runs by itself at ' + fTime(l.go_live_at) + '. You get a Slack only if something is wrong.'}</span>
@@ -359,7 +405,7 @@ function panelHTML() {
   const st = stepsOf(l.id);
   const steps = st.map((s) => {
     const c = stateColors(s.status, ty);
-    const due = s.key === 'live_check' ? 'At launch' : s.status === 'done' ? 'Done ' + fShort(s.done_at) : 'By ' + fShort(s.due_at);
+    const due = s.key === 'live_check' ? 'At launch' : s.status === 'done' ? 'Done ' + fShort(s.done_at) : s.due_at ? 'By ' + fShort(s.due_at) : 'No date yet';
     return `<li><span class="circle" style="background:${c[0]};color:${c[1]}">${ICON[s.status]}</span>
       <span class="slabel" style="color:${s.status === 'locked' ? 'var(--muted)' : 'var(--text)'}">${esc(SHORT[s.key])}</span><span class="sdue">${due}</span></li>`;
   }).join('');
@@ -369,19 +415,37 @@ function panelHTML() {
   let extras = '';
   if (lk) extras += `<div class="box"><h3>Links</h3>${Object.entries(lk).map(([k, v]) => `<div class="copyrow"><span title="${esc(v)}"><b>${esc(k === 'page' ? 'Store' : k === 'meta' ? 'Meta' : k[0].toUpperCase() + k.slice(1))}</b> ${esc(v)}</span><button class="ghost" data-copy="${esc(v)}">Copy</button></div>`).join('')}</div>`;
   if (dr) extras += `<div class="box"><h3>Slack drafts · not sent</h3>${Object.entries(dr).map(([who, txt]) => `<p><b>${esc(who)}:</b> ${esc(txt)}</p><div style="margin:-2px 0 10px"><button class="ghost" data-copy="${esc(txt)}">Copy for ${esc(who)}</button></div>`).join('')}</div>`;
+  const sh = l.source === 'shopify' ? l.shopify || {} : null;
+  if (sh) {
+    const money = (n) => '$' + Number(n).toFixed(2);
+    const prods = (sh.products || []).map((p) => `<li><b>${esc(p.title)}</b> ${p.compare_at_price && p.compare_at_price > p.price ? `<s class="muted">${money(p.compare_at_price)}</s> ` : ''}${money(p.price)}<small>Draft in Shopify${p.published_at ? ', publishes ' + fDay(p.published_at) : ''}</small></li>`).join('');
+    const nice = { go_live: 'Go-live date', sale: 'It\'s a sale', code: 'Discount code' };
+    const facts = Object.entries(l.inferred || {}).map(([k, f]) => `<li><b>${esc(nice[k] || k)}${k === 'go_live' && f.value ? ': ' + fDay(f.value) + ', ' + fTime(f.value) : f.value ? ': ' + esc(f.value) : ''}</b><small>From: ${esc(f.from)}</small></li>`).join('');
+    const coll = sh.collection ? `<li><b>Hidden collection: ${esc(sh.collection.title)}</b><small>Made automatically for the new products</small></li>` : '';
+    extras = `<div class="box"><h3>From Shopify · nobody asked the client</h3><ul class="facts">${facts}${coll}${prods}</ul></div>` + extras;
+  }
+  let demo = '';
+  if (sh && demoOK()) {
+    const dis = S.busy ? ' disabled' : '';
+    const b = [];
+    if (!l.go_live_at) b.push(`<button class="ghost" data-sim="set_publish_date" data-sim-l="${l.id}"${dis}>Set a publish date</button>`);
+    if (l.type !== 'flash_sale') b.push(`<button class="ghost" data-sim="add_sale_price" data-sim-l="${l.id}"${dis}>Add a sale price</button>`);
+    if (l.go_live_at && !l.discount_code) b.push(`<button class="ghost" data-sim="create_discount" data-sim-l="${l.id}"${dis}>Create a discount code</button>`);
+    if (b.length) demo = `<div class="demo"><b>Practice: pretend in Shopify</b>${b.join('')}</div>`;
+  }
   const wait = S.admin && S.priv[l.id] ? `<span class="wait" title="Only you see this">${esc(S.priv[l.id])} · only you see this</span>` : '';
   const log = S.showLog ? `<ul class="log">${S.log.map((g) => `<li><span class="at">${fAt(g.at)}</span><span class="${g.ok ? 'ok' : 'no'}">${g.ok ? '✓' : '✗'}</span><span>${esc(g.action.replace(/^[✓✗] /, ''))}${g.mode === 'practice' ? '<span class="ptag">practice</span>' : ''}${g.detail ? `<span class="det">${esc(g.detail)}</span>` : ''}</span></li>`).join('') || '<li class="muted">Nothing yet.</li>'}</ul>` : '';
   return `<section class="panel" aria-label="${esc(l.name)}">
     <div class="panelhead"><div>
       <span class="tag" style="color:${ty.fg};font-size:12px">${ty.label}</span>
       <h2>${esc(l.name)}</h2>
-      <div class="muted">Goes live ${fDay(l.go_live_at)} at ${fTime(l.go_live_at)} PT</div>
+      <div class="muted">${l.go_live_at ? `Goes live ${fDay(l.go_live_at)} at ${fTime(l.go_live_at)} PT` : 'No go-live date yet'}</div>
       ${bits ? `<div class="muted" style="margin-top:4px">${bits}</div>` : ''}
       ${wait}
     </div><button class="icon" data-act="close" aria-label="Close">${ICON.close}</button></div>
     <ol class="steps">${steps}</ol>
     <div class="actions">${actionFor(l, st).html}</div>
-    ${extras ? `<div class="extras">${extras}</div>` : ''}
+    ${extras ? `<div class="extras">${extras}</div>` : ''}${demo}
     <div style="margin-top:14px;display:flex;gap:18px;flex-wrap:wrap">
       <button class="link" data-act="log" aria-expanded="${S.showLog}">${S.showLog ? 'Hide log' : 'Show log'}</button>
       ${S.admin ? `<button class="link" data-del="${l.id}">Delete launch</button>` : ''}
@@ -444,6 +508,7 @@ document.addEventListener('click', async (e) => {
   const pick = t.dataset.launch || t.dataset.pick;
   if (pick) { S.sel = S.sel === pick && t.dataset.launch ? null : pick; S.showLog = false; if (S.sel) await loadLog(); return render(); }
   if (t.dataset.run) { const s = S.steps.find((x) => x.id === t.dataset.run); if (s) runStep(s); return; }
+  if (t.dataset.sim) { simulate(t.dataset.sim, t.dataset.simL); return; }
   if (t.dataset.approve) { const s = S.steps.find((x) => x.id === t.dataset.approve); if (s) approve(s); return; }
   if (t.dataset.copy) { try { await navigator.clipboard.writeText(t.dataset.copy); toast('Copied'); } catch { toast('Copy failed', true); } return; }
   if (t.dataset.del) {
