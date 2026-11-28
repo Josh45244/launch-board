@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Launch Board</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+:root{
+  --page:#F6F6F4; --surface:#FFFFFF; --line:#E6E6E3; --text:#17171A; --muted:#5E5E66; --faint:#6E6E76;
+  --accent:#1F5EFF; --accentText:#FFFFFF; --over:#EEF3FF; --lock:#F1F1EF; --waitBg:#FFF3D6; --waitText:#7A4D00;
+  --failBg:#FDE7E4; --failText:#B3261E;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--text);font-family:Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font-family:inherit;font-size:inherit;color:inherit}
+button{cursor:pointer}
+.wrap{max-width:1240px;margin:0 auto;padding:24px 16px 48px}
+header.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;margin-bottom:18px}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1{margin:0;font-size:28px;font-weight:800;letter-spacing:-.02em}
+h2{margin:8px 0 2px;font-size:22px;font-weight:800;letter-spacing:-.01em}
+.range{font-size:16px;font-weight:600;padding:0 6px;white-space:nowrap}
+.icon{width:44px;height:44px;border-radius:12px;border:0;background:transparent;display:inline-flex;align-items:center;justify-content:center}
+.icon:hover{background:#ECECE9}
+.ghost{min-height:36px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-weight:600;font-size:14px}
+.pill{font-size:13px;font-weight:600;padding:6px 12px;border-radius:999px;background:var(--waitBg);color:var(--waitText);border:0}
+.pill.live{background:var(--failBg);color:var(--failText)}
+.primary{min-height:44px;padding:0 20px;border-radius:12px;border:0;background:var(--accent);color:var(--accentText);font-weight:700;font-size:15px;display:inline-flex;align-items:center;gap:8px}
+.primary[disabled]{opacity:.5;cursor:default}
+.second{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font-weight:600;font-size:14px}
+.link{min-height:36px;padding:0;border:0;background:transparent;color:var(--muted);font-size:14px;font-weight:600;text-decoration:underline}
+.muted{font-size:14px;color:var(--muted)}
+.scroller{overflow-x:auto;border-radius:16px}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(150px,1fr));gap:8px;min-width:1080px}
+.col{min-height:520px;padding:12px 10px;border-radius:14px;background:var(--surface);border:1px solid var(--line)}
+.col.over{background:var(--over);border-color:var(--accent)}
+.col.today .num{color:var(--accent)}
+.col.past{background:#FBFBFA}
+.dayhead{display:flex;align-items:baseline;gap:6px;padding:2px 4px 10px}
+.dow{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.num{font-size:20px;font-weight:800}
+.stack{display:flex;flex-direction:column;gap:8px}
+.card{width:100%;text-align:left;border:0;cursor:grab;display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:12px}
+.card.sel{box-shadow:0 0 0 2px var(--accent)}
+.card.drag{opacity:.4}
+.tag{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.cname{font-size:15px;font-weight:700;line-height:1.25}
+.ctime{font-size:13px;color:var(--muted)}
+.segs{display:flex;gap:3px;margin-top:2px}
+.segs span{flex:1 1 0;height:5px;border-radius:3px;background:var(--line)}
+.chip{width:100%;text-align:left;display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-radius:10px;border:1px dashed var(--line);background:transparent;font-size:13px}
+.chip .dot{flex:0 0 10px;height:10px;margin-top:4px;border-radius:50%}
+.chip b{display:block;font-weight:600}
+.chip small{display:block;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wait{align-self:flex-start;margin-top:4px;font-size:12px;font-weight:600;padding:3px 8px;border-radius:999px;background:var(--waitBg);color:var(--waitText)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:min(640px,calc(100vw - 32px));padding:12px 16px;border-radius:12px;font-size:14px;font-weight:600;background:var(--text);color:var(--page);box-shadow:0 8px 30px rgba(0,0,0,.18);z-index:50}
+.toast.bad{background:var(--failText);color:#fff}
+.panel{margin-top:18px;padding:22px;border-radius:16px;background:var(--surface);border:1px solid var(--line)}
+.panelhead{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px}
+.steps{list-style:none;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.steps li{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+.circle{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.slabel{font-size:13px;font-weight:700}
+.sdue{font-size:12px;color:var(--faint)}
+.actions{margin-top:20px;display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.extras{margin-top:18px;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.box{border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:14px}
+.box h3{margin:0 0 8px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.box p{margin:0 0 8px;line-height:1.45}
+.copyrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0}
+.copyrow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.log{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:14px}
+.log li{display:flex;gap:10px;align-items:flex-start}
+.log .at{flex:0 0 130px;color:var(--faint)}
+.log .ok{color:#17603A;font-weight:700}
+.log .no{color:var(--failText);font-weight:700}
+.log .det{display:block;color:var(--muted);font-size:13px}
+.ptag{font-size:11px;font-weight:700;color:var(--waitText);background:var(--waitBg);border-radius:6px;padding:1px 6px;margin-left:6px}
+.center{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
+.signin{width:100%;max-width:400px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:28px}
+label{display:block;font-size:13px;font-weight:700;margin:0 0 6px}
+input[type=text],input[type=email],input[type=date],input[type=time],textarea{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:16px}
+textarea{resize:vertical}
+.field{margin-bottom:14px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.two input{min-width:0;font-size:15px;padding:10px 8px}
+.types{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.types button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:#fff;font-weight:600}
+.types button[aria-pressed=true]{border:2px solid var(--accent);background:var(--over)}
+dialog{border:0;border-radius:16px;padding:0;width:min(520px,calc(100vw - 32px));box-shadow:0 20px 60px rgba(0,0,0,.25)}
+dialog::backdrop{background:rgba(23,23,26,.35)}
+.dlg{padding:22px}
+.dlgfoot{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
+.note{font-size:12px;color:var(--muted);font-weight:400}
+.empty{font-size:13px;color:var(--faint);padding:4px}
+@media (max-width:640px){
+  .steps{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:16px}
+  .log .at{flex-basis:96px}
+  h1{font-size:24px}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<dialog id="addDlg"></dialog>
+<div id="toast" class="toast" hidden></div>
+
+<script>
+// ---- Setup -----------------------------------------------------------------
+const SB_URL = 'https://rfgpklouudcpjkmbkwxb.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJmZ3BrbG91dWRjcGprbWJrd3hiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4MjQzODYsImV4cCI6MjExMTQwMDM4Nn0.pbgmDVQPJBPZl-uNdE8l-Ru5SSaoJCzGoq1OazKx1UU';
+const db = supabase.createClient(SB_URL, SB_KEY);
+
+const TYPES = {
+  flash_sale:  { label: 'Flash sale',  bg: '#FFE5DF', fg: '#9C2A12' },
+  new_product: { label: 'New product', bg: '#DDEBFF', fg: '#1747A6' },
+  collection:  { label: 'Collection',  bg: '#DCF4E5', fg: '#17603A' },
+  code:        { label: 'Code',        bg: '#ECE5FF', fg: '#5326B0' },
+};
+const CHIP_STEPS = ['shopify', 'email_sms', 'ads'];
+const SHORT = { shopify: 'Shopify', links: 'Links', slack_drafts: 'Slack drafts', email_sms: 'Email + SMS', ads: 'Ads', live_check: 'Live check' };
+
+const S = {
+  session: null, allowed: null, admin: false,
+  weekStart: null, // set once the time helpers below exist
+  launches: [], steps: [], log: [], priv: {}, connectors: [],
+  sel: null, showLog: false, drag: null, over: null, busy: false,
+};
+
+// ---- Helpers ---------------------------------------------------------------
+// Everything is shown and scheduled in Pacific time, whatever computer you're on.
+const TZ = 'America/Los_Angeles';
+const dtf = new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+function pt(d) { const p = {}; dtf.formatToParts(new Date(d)).forEach((x) => (p[x.type] = x.value)); return { y: +p.year, m: +p.month, d: +p.day, h: +p.hour % 24, min: +p.minute }; }
+function ptToUtc(y, m, d, h, min) { const guess = Date.UTC(y, m - 1, d, h, min); const p = pt(guess); return new Date(guess - (Date.UTC(p.y, p.m - 1, p.d, p.h, p.min) - guess)); }
+const dayKey = (d) => { const p = pt(d); return p.y * 10000 + p.m * 100 + p.d; };
+function mondayOf(d) { const p = pt(d); const k = (new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay() + 6) % 7; const mo = new Date(Date.UTC(p.y, p.m - 1, p.d - k)); return ptToUtc(mo.getUTCFullYear(), mo.getUTCMonth() + 1, mo.getUTCDate(), 12, 0); }
+function addDays(d, n) { return new Date(new Date(d).getTime() + n * 86400000); }
+function sameDay(a, b) { return dayKey(a) === dayKey(b); }
+const fmt = (d, o) => new Date(d).toLocaleString('en-US', { timeZone: TZ, ...o });
+const isoDate = (d) => { const p = pt(d); return p.y + '-' + String(p.m).padStart(2, '0') + '-' + String(p.d).padStart(2, '0'); };
+S.weekStart = mondayOf(new Date());
+const fTime = (d) => fmt(d, { hour: 'numeric', minute: '2-digit' });
+const fDay = (d) => fmt(d, { weekday: 'short', month: 'short', day: 'numeric' });
+const fShort = (d) => fmt(d, { month: 'short', day: 'numeric' });
+const fAt = (d) => fShort(d) + ' · ' + fTime(d);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const stepsOf = (id) => S.steps.filter((s) => s.launch_id === id).sort((a, b) => a.idx - b.idx);
+const current = (st) => st.find((s) => s.status !== 'done');
+
+function toast(msg, bad) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = 'toast' + (bad ? ' bad' : ''); t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), bad ? 7000 : 5000);
+}
+
+function stateColors(status, ty) {
+  if (status === 'done') return [ty.fg, ty.bg];
+  if (status === 'todo') return ['#1F5EFF', '#FFFFFF'];
+  if (status === 'waiting') return ['#7A4D00', '#FFF3D6'];
+  if (status === 'failed') return ['#B3261E', '#FFFFFF'];
+  return ['#F1F1EF', '#6E6E76'];
+}
+const ICON = {
+  done: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10.5l3.2 3.2L15 6.5"/></svg>',
+  todo: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5l6 5-6 5"/></svg>',
+  waiting: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="M10 7v3.2l2 1.3"/></svg>',
+  failed: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 5l8 8M13 5l-8 8"/></svg>',
+  locked: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="8" width="11" height="7.5" rx="2"/><path d="M6 8V6a3 3 0 016 0v2"/></svg>',
+  prev: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.5L6.5 9l4.5 4.5"/></svg>',
+  next: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5L11.5 9 7 13.5"/></svg>',
+  close: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l9 9M13.5 4.5l-9 9"/></svg>',
+  plus: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>',
+};
+
+// ---- Data ------------------------------------------------------------------
+async function load() {
+  const from = addDays(S.weekStart, -7).toISOString();
+  const to = addDays(S.weekStart, 14).toISOString();
+  const [l, c] = await Promise.all([
+    db.from('launches').select('*').gte('go_live_at', from).lt('go_live_at', to).order('go_live_at'),
+    db.from('connectors').select('*').order('name'),
+  ]);
+  S.launches = l.data ?? [];
+  S.connectors = c.data ?? [];
+  const ids = S.launches.map((x) => x.id);
+  if (ids.length) {
+    const [st, pv] = await Promise.all([
+      db.from('steps').select('*').in('launch_id', ids),
+      S.admin ? db.from('launch_private').select('*').in('launch_id', ids) : Promise.resolve({ data: [] }),
+    ]);
+    S.steps = st.data ?? [];
+    S.priv = {}; (pv.data ?? []).forEach((p) => (S.priv[p.launch_id] = p.waiting_on));
+  } else { S.steps = []; S.priv = {}; }
+  if (S.sel) await loadLog();
+  render();
+}
+async function loadLog() {
+  const { data } = await db.from('log').select('*').eq('launch_id', S.sel).order('at', { ascending: false }).limit(60);
+  S.log = data ?? [];
+}
+let reloadT;
+function reloadSoon() { clearTimeout(reloadT); reloadT = setTimeout(load, 250); }
+
+async function runStep(step) {
+  if (S.busy) return;
+  S.busy = true; render();
+  try {
+    const { data: { session } } = await db.auth.getSession();
+    const r = await fetch(SB_URL + '/functions/v1/runner', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({ action: 'run_step', step_id: step.id }),
+    });
+    const out = await r.json();
+    if (out.error) toast(out.error, true);
+    else toast('✓ ' + step.label + (out.lines?.[0] ? ': ' + out.lines[0] : ''));
+  } catch (e) { toast('Something went wrong: ' + e.message, true); }
+  S.busy = false;
+  await load();
+}
+async function approve(step) {
+  const { error } = await db.from('steps').update({ approved_at: new Date().toISOString() }).eq('id', step.id);
+  if (error) toast(error.message, true); else toast('Approved: ' + step.label);
+  await load();
+}
+async function moveLaunch(id, dayIndex) {
+  const l = S.launches.find((x) => x.id === id);
+  if (!l) return;
+  const old = new Date(l.go_live_at);
+  const tp = pt(addDays(S.weekStart, dayIndex)), op = pt(old);
+  const target = ptToUtc(tp.y, tp.m, tp.d, op.h, op.min);
+  if (sameDay(old, target)) return;
+  if (target < new Date()) { toast("Can't move a launch into the past.", true); return; }
+  const row = { go_live_at: target.toISOString() };
+  if (l.ends_at) row.ends_at = new Date(new Date(l.ends_at).getTime() + (target - old)).toISOString(); // sale length stays the same
+  const { error } = await db.from('launches').update(row).eq('id', id);
+  if (error) { toast(error.message, true); return; }
+  S.sel = id;
+  await load();
+  const st = stepsOf(id);
+  const due = (k) => { const s = st.find((x) => x.key === k); return `${SHORT[k]} ${s && s.status !== 'done' ? 'due ' + fDay(s.due_at) : 'already done'}`; };
+  toast(`${l.name} moved to ${fDay(target)}. ${due('shopify')}. ${due('email_sms')}.`);
+}
+
+// ---- Render ----------------------------------------------------------------
+function render() {
+  const app = document.getElementById('app');
+  if (!S.session) { app.innerHTML = signinHTML(); return; }
+  if (S.allowed === false) {
+    app.innerHTML = `<div class="center"><div class="signin"><h2>Not on the list yet</h2><p class="muted">${esc(S.session.user.email)} isn't allowed on the Launch Board. Ask Josh to add you.</p><button class="second" data-act="signout">Sign out</button></div></div>`;
+    return;
+  }
+  app.innerHTML = `<div class="wrap">${headerHTML()}<div class="scroller"><div class="grid">${daysHTML()}</div></div>${panelHTML()}</div>`;
+}
+
+function signinHTML() {
+  return `<div class="center"><form class="signin" data-form="signin">
+    <h1 style="margin-bottom:6px">Launch Board</h1>
+    <p class="muted" style="margin:0 0 18px">Sign in with your email. We'll send you a link.</p>
+    <div class="field"><label for="em">Email</label><input id="em" type="email" required autocomplete="email" placeholder="you@company.com"></div>
+    <button class="primary" type="submit" style="width:100%;justify-content:center">Send sign-in link</button>
+    <p id="sent" class="muted" style="margin:14px 0 0" hidden>Check your email for the link.</p>
+  </form></div>`;
+}
+
+function headerHTML() {
+  const end = addDays(S.weekStart, 6);
+  const range = fShort(S.weekStart) + ' – ' + (pt(S.weekStart).m === pt(end).m ? pt(end).d : fShort(end));
+  const live = S.connectors.filter((c) => c.mode === 'live').map((c) => c.name);
+  const pill = live.length
+    ? `<span class="pill live" title="These connectors are set to live">Live: ${esc(live.join(', '))}</span>`
+    : `<span class="pill" title="Nothing touches Shopify, Maestra, Slack or Meta. The board only logs what it would do.">Practice mode</span>`;
+  return `<header class="top">
+    <div class="row" style="gap:14px"><h1>Launches</h1>
+      <div class="row" style="gap:4px">
+        <button class="icon" data-act="prev" aria-label="Previous week">${ICON.prev}</button>
+        <span class="range">${range}</span>
+        <button class="icon" data-act="next" aria-label="Next week">${ICON.next}</button>
+        <button class="ghost" data-act="today">Today</button>
+      </div></div>
+    <div class="row">${pill}
+      <button class="primary" data-act="add">${ICON.plus} Add launch</button>
+      <button class="link" data-act="signout" title="${esc(S.session.user.email)}">Sign out</button>
+    </div></header>`;
+}
+
+function daysHTML() {
+  const today = new Date();
+  let html = '';
+  for (let i = 0; i < 7; i++) {
+    const day = addDays(S.weekStart, i);
+    const cards = S.launches.filter((l) => sameDay(new Date(l.go_live_at), day)).map(cardHTML).join('');
+    const chips = [];
+    S.launches.forEach((l) => {
+      if (sameDay(new Date(l.go_live_at), day)) return;
+      stepsOf(l.id).filter((s) => CHIP_STEPS.includes(s.key) && s.due_at && sameDay(new Date(s.due_at), day)).forEach((s) => {
+        const c = stateColors(s.status, TYPES[l.type]);
+        const word = s.status === 'done' ? ' done' : s.status === 'failed' ? ' failed' : ' due';
+        chips.push(`<button class="chip" data-pick="${l.id}"><span class="dot" style="background:${c[0]}"></span><span style="min-width:0"><b>${SHORT[s.key]}${word}</b><small>${esc(l.name)}</small></span></button>`);
+      });
+    });
+    const cls = ['col', sameDay(day, today) ? 'today' : '', dayKey(day) < dayKey(today) ? 'past' : '', S.over === i ? 'over' : ''].join(' ');
+    html += `<div class="${cls}" data-day="${i}">
+      <div class="dayhead"><span class="dow">${fmt(day, { weekday: 'short' })}</span><span class="num">${pt(day).d}</span></div>
+      <div class="stack">${cards}${chips.join('')}</div></div>`;
+  }
+  return html;
+}
+
+function cardHTML(l) {
+  const ty = TYPES[l.type];
+  const st = stepsOf(l.id);
+  const done = st.filter((s) => s.status === 'done').length;
+  const segs = st.map((s) => {
+    const bg = s.status === 'done' ? ty.fg : s.status === 'todo' ? '#1F5EFF' : s.status === 'waiting' ? '#7A4D00' : s.status === 'failed' ? '#B3261E' : '';
+    return `<span${bg ? ` style="background:${bg}"` : ''}></span>`;
+  }).join('');
+  const wait = S.admin && S.priv[l.id] ? `<span class="wait">${esc(S.priv[l.id])}</span>` : '';
+  const failed = st.some((s) => s.status === 'failed') ? `<span class="wait" style="background:var(--failBg);color:var(--failText)">Needs a look</span>` : '';
+  return `<button class="card${S.sel === l.id ? ' sel' : ''}${S.drag === l.id ? ' drag' : ''}" draggable="true" data-launch="${l.id}" aria-pressed="${S.sel === l.id}" style="background:${ty.bg}">
+    <span class="tag" style="color:${ty.fg}">${ty.label}</span>
+    <span class="cname">${esc(l.name)}</span>
+    <span class="ctime">${fTime(l.go_live_at)}</span>
+    <span class="segs" role="img" aria-label="${done} of 6 steps done">${segs}</span>${wait}${failed}</button>`;
+}
+
+function actionFor(l, st) {
+  const s = current(st);
+  if (!s) return { html: `<span class="muted">All done. Live check passed.</span>` };
+  const busy = S.busy ? ' disabled' : '';
+  if (s.status === 'locked') return { html: `<span class="muted">Waiting on the step before.</span>` };
+  if (s.key === 'live_check') {
+    return { html: `<span class="muted">${s.status === 'failed' ? esc(s.detail?.note || 'Live check failed.') : 'Runs by itself at ' + fTime(l.go_live_at) + '. You get a Slack only if something is wrong.'}</span>
+      <button class="second" data-run="${s.id}"${busy}>Run check now</button>` };
+  }
+  if (s.customer_facing && !s.approved_at) {
+    if (S.admin) return { html: `<button class="primary" data-approve="${s.id}"${busy}>Approve ${esc(SHORT[s.key])}</button><span class="muted">Customer-facing. Nothing goes out until you approve.</span>` };
+    return { html: `<span class="muted">Waiting for Josh to approve ${esc(SHORT[s.key])}.</span>` };
+  }
+  const label = { shopify: 'Set up Shopify', links: 'Make links', slack_drafts: 'Write Slack drafts', email_sms: 'Schedule email + SMS', ads: 'Check ads' }[s.key];
+  const note = {
+    shopify: l.type === 'flash_sale' ? 'Sale price on at go-live, back to full price at the end. Timed to the minute.' : 'Everything set to publish at go-live.',
+    links: 'Store link plus tracked links for email, SMS and Meta.',
+    slack_drafts: 'Drafts for Madlyn and Emily. You send them.',
+    email_sms: 'Approved. Schedules in Maestra for go-live.',
+    ads: 'Approved. Checks the ads start at go-live and use the right link.',
+  }[s.key];
+  return { html: `<button class="primary" data-run="${s.id}"${busy}>${S.busy ? 'Working…' : label}</button><span class="muted">${note}</span>` };
+}
+
+function panelHTML() {
+  const l = S.launches.find((x) => x.id === S.sel);
+  if (!l) return '';
+  const ty = TYPES[l.type];
+  const st = stepsOf(l.id);
+  const steps = st.map((s) => {
+    const c = stateColors(s.status, ty);
+    const due = s.key === 'live_check' ? 'At launch' : s.status === 'done' ? 'Done ' + fShort(s.done_at) : 'By ' + fShort(s.due_at);
+    return `<li><span class="circle" style="background:${c[0]};color:${c[1]}">${ICON[s.status]}</span>
+      <span class="slabel" style="color:${s.status === 'locked' ? 'var(--muted)' : 'var(--text)'}">${esc(SHORT[s.key])}</span><span class="sdue">${due}</span></li>`;
+  }).join('');
+  const bits = [l.offer && 'Offer: ' + esc(l.offer), l.discount_code && 'Code: ' + esc(l.discount_code), l.ends_at && 'Ends ' + fDay(l.ends_at) + ', ' + fTime(l.ends_at), l.products?.length && esc(l.products.join(', '))].filter(Boolean).join(' · ');
+  const lk = st.find((s) => s.key === 'links')?.detail?.links;
+  const dr = st.find((s) => s.key === 'slack_drafts')?.detail?.drafts;
+  let extras = '';
+  if (lk) extras += `<div class="box"><h3>Links</h3>${Object.entries(lk).map(([k, v]) => `<div class="copyrow"><span title="${esc(v)}"><b>${esc(k === 'page' ? 'Store' : k === 'meta' ? 'Meta' : k[0].toUpperCase() + k.slice(1))}</b> ${esc(v)}</span><button class="ghost" data-copy="${esc(v)}">Copy</button></div>`).join('')}</div>`;
+  if (dr) extras += `<div class="box"><h3>Slack drafts · not sent</h3>${Object.entries(dr).map(([who, txt]) => `<p><b>${esc(who)}:</b> ${esc(txt)}</p><div style="margin:-2px 0 10px"><button class="ghost" data-copy="${esc(txt)}">Copy for ${esc(who)}</button></div>`).join('')}</div>`;
+  const wait = S.admin && S.priv[l.id] ? `<span class="wait" title="Only you see this">${esc(S.priv[l.id])} · only you see this</span>` : '';
+  const log = S.showLog ? `<ul class="log">${S.log.map((g) => `<li><span class="at">${fAt(g.at)}</span><span class="${g.ok ? 'ok' : 'no'}">${g.ok ? '✓' : '✗'}</span><span>${esc(g.action.replace(/^[✓✗] /, ''))}${g.mode === 'practice' ? '<span class="ptag">practice</span>' : ''}${g.detail ? `<span class="det">${esc(g.detail)}</span>` : ''}</span></li>`).join('') || '<li class="muted">Nothing yet.</li>'}</ul>` : '';
+  return `<section class="panel" aria-label="${esc(l.name)}">
+    <div class="panelhead"><div>
+      <span class="tag" style="color:${ty.fg};font-size:12px">${ty.label}</span>
+      <h2>${esc(l.name)}</h2>
+      <div class="muted">Goes live ${fDay(l.go_live_at)} at ${fTime(l.go_live_at)} PT</div>
+      ${bits ? `<div class="muted" style="margin-top:4px">${bits}</div>` : ''}
+      ${wait}
+    </div><button class="icon" data-act="close" aria-label="Close">${ICON.close}</button></div>
+    <ol class="steps">${steps}</ol>
+    <div class="actions">${actionFor(l, st).html}</div>
+    ${extras ? `<div class="extras">${extras}</div>` : ''}
+    <div style="margin-top:14px;display:flex;gap:18px;flex-wrap:wrap">
+      <button class="link" data-act="log" aria-expanded="${S.showLog}">${S.showLog ? 'Hide log' : 'Show log'}</button>
+      ${S.admin ? `<button class="link" data-del="${l.id}">Delete launch</button>` : ''}
+    </div>${log}</section>`;
+}
+
+// ---- Add launch dialog -----------------------------------------------------
+function openAdd() {
+  const d = document.getElementById('addDlg');
+  const iso = isoDate(addDays(new Date(), 7));
+  d.innerHTML = `<form class="dlg" data-form="add" method="dialog">
+    <h2 style="margin:0 0 16px">New launch</h2>
+    <div class="field"><label for="f_name">Name</label><input id="f_name" type="text" required placeholder="e.g. Star Playsilk Flash Sale"></div>
+    <div class="field"><label>Type</label><div class="types" role="group">${Object.entries(TYPES).map(([k, t], i) => `<button type="button" data-type="${k}" aria-pressed="${i === 0}">${t.label}</button>`).join('')}</div></div>
+    <div class="two field"><div><label for="f_date">Goes live</label><input id="f_date" type="date" required value="${iso}"></div><div><label for="f_time">Time (PT)</label><input id="f_time" type="time" required value="06:00"></div></div>
+    <div class="two field"><div><label for="f_end">Ends <span class="note">(optional)</span></label><input id="f_end" type="date"></div><div><label for="f_endt">End time</label><input id="f_endt" type="time" value="06:00"></div></div>
+    <div class="field"><label for="f_prod">Products <span class="note">(comma between)</span></label><input id="f_prod" type="text" placeholder="Star Playsilk, Mini Star Playsilk"></div>
+    <div class="two field"><div><label for="f_offer">Offer</label><input id="f_offer" type="text" placeholder="50% off"></div><div><label for="f_code">Code <span class="note">(optional)</span></label><input id="f_code" type="text" placeholder="EXTRA10"></div></div>
+    ${S.admin ? `<div class="field"><label for="f_wait">Waiting on <span class="note">(only you see this)</span></label><input id="f_wait" type="text" placeholder="e.g. price"></div>` : ''}
+    <div class="dlgfoot"><button type="button" class="second" data-act="cancelAdd">Cancel</button><button type="submit" class="primary">Add to board</button></div>
+  </form>`;
+  d.showModal();
+  d.querySelector('#f_name').focus();
+}
+async function submitAdd(form) {
+  const v = (id) => form.querySelector('#' + id)?.value.trim() ?? '';
+  const type = form.querySelector('[data-type][aria-pressed=true]').dataset.type;
+  const toUtc = (ds, ts) => { const [y, m, d] = ds.split('-').map(Number); const [h, mi] = (ts || '06:00').split(':').map(Number); return ptToUtc(y, m, d, h, mi); };
+  const go = toUtc(v('f_date'), v('f_time'));
+  const ends = v('f_end') ? toUtc(v('f_end'), v('f_endt')) : null;
+  if (ends && ends <= go) { toast('The end has to be after go-live.', true); return; }
+  const row = {
+    name: v('f_name'), type, go_live_at: go.toISOString(), ends_at: ends ? ends.toISOString() : null,
+    products: v('f_prod') ? v('f_prod').split(',').map((s) => s.trim()).filter(Boolean) : [],
+    offer: v('f_offer') || null, discount_code: v('f_code') ? v('f_code').toUpperCase() : null,
+  };
+  const { data, error } = await db.from('launches').insert(row).select().single();
+  if (error) { toast(error.message, true); return; }
+  if (S.admin && v('f_wait')) await db.from('launch_private').insert({ launch_id: data.id, waiting_on: 'Waiting on ' + v('f_wait').replace(/^waiting on /i, '') });
+  document.getElementById('addDlg').close();
+  S.weekStart = mondayOf(go); S.sel = data.id; S.showLog = false;
+  await load();
+  toast(`${row.name} added. Shopify due ${fDay(addDays(go, -3))}.`);
+}
+
+// ---- Events ----------------------------------------------------------------
+document.addEventListener('click', async (e) => {
+  const t = e.target.closest('button');
+  if (!t) return;
+  const act = t.dataset.act;
+  if (act === 'prev') { S.weekStart = addDays(S.weekStart, -7); S.sel = null; return load(); }
+  if (act === 'next') { S.weekStart = addDays(S.weekStart, 7); S.sel = null; return load(); }
+  if (act === 'today') { S.weekStart = mondayOf(new Date()); return load(); }
+  if (act === 'add') return openAdd();
+  if (act === 'cancelAdd') return document.getElementById('addDlg').close();
+  if (act === 'close') { S.sel = null; return render(); }
+  if (act === 'log') { S.showLog = !S.showLog; if (S.showLog) await loadLog(); return render(); }
+  if (act === 'signout') { await db.auth.signOut(); return; }
+  if (t.dataset.type) { t.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === t)); return; }
+  const pick = t.dataset.launch || t.dataset.pick;
+  if (pick) { S.sel = S.sel === pick && t.dataset.launch ? null : pick; S.showLog = false; if (S.sel) await loadLog(); return render(); }
+  if (t.dataset.run) { const s = S.steps.find((x) => x.id === t.dataset.run); if (s) runStep(s); return; }
+  if (t.dataset.approve) { const s = S.steps.find((x) => x.id === t.dataset.approve); if (s) approve(s); return; }
+  if (t.dataset.copy) { try { await navigator.clipboard.writeText(t.dataset.copy); toast('Copied'); } catch { toast('Copy failed', true); } return; }
+  if (t.dataset.del) {
+    const l = S.launches.find((x) => x.id === t.dataset.del);
+    if (l && confirm(`Delete "${l.name}" and its log? This can't be undone.`)) {
+      const { error } = await db.from('launches').delete().eq('id', l.id);
+      if (error) toast(error.message, true); else { S.sel = null; toast('Deleted ' + l.name); load(); }
+    }
+  }
+});
+
+document.addEventListener('submit', async (e) => {
+  const f = e.target;
+  if (f.dataset.form === 'signin') {
+    e.preventDefault();
+    const email = f.querySelector('#em').value.trim();
+    const { error } = await db.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } });
+    if (error) toast(error.message, true); else f.querySelector('#sent').hidden = false;
+  }
+  if (f.dataset.form === 'add') { e.preventDefault(); submitAdd(f); }
+});
+
+// Drag and drop
+document.addEventListener('dragstart', (e) => {
+  const c = e.target.closest?.('[data-launch]');
+  if (!c) return;
+  S.drag = c.dataset.launch;
+  try { e.dataTransfer.setData('text/plain', S.drag); e.dataTransfer.effectAllowed = 'move'; } catch {}
+  requestAnimationFrame(() => c.classList.add('drag'));
+});
+document.addEventListener('dragend', () => { S.drag = null; S.over = null; document.querySelectorAll('.col.over').forEach((c) => c.classList.remove('over')); document.querySelectorAll('.card.drag').forEach((c) => c.classList.remove('drag')); });
+document.addEventListener('dragover', (e) => {
+  const col = e.target.closest?.('[data-day]');
+  if (!col || !S.drag) return;
+  e.preventDefault();
+  const i = +col.dataset.day;
+  if (S.over !== i) { document.querySelectorAll('.col.over').forEach((c) => c.classList.remove('over')); col.classList.add('over'); S.over = i; }
+});
+document.addEventListener('drop', (e) => {
+  const col = e.target.closest?.('[data-day]');
+  if (!col || !S.drag) return;
+  e.preventDefault();
+  const id = S.drag; S.drag = null; S.over = null;
+  moveLaunch(id, +col.dataset.day);
+});
+
+// ---- Start -----------------------------------------------------------------
+let channel;
+async function start(session) {
+  S.session = session;
+  if (!session) { if (channel) { db.removeChannel(channel); channel = null; } render(); return; }
+  const [a, b] = await Promise.all([db.rpc('is_allowed'), db.rpc('is_admin')]);
+  S.allowed = !!a.data; S.admin = !!b.data;
+  if (!S.allowed) return render();
+  if (!channel) {
+    channel = db.channel('board');
+    ['launches', 'steps', 'log', 'jobs'].forEach((table) => channel.on('postgres_changes', { event: '*', schema: 'public', table }, reloadSoon));
+    channel.subscribe();
+  }
+  await load();
+}
+db.auth.getSession().then(({ data }) => start(data.session));
+db.auth.onAuthStateChange((evt, session) => { if (evt === 'SIGNED_IN' || evt === 'SIGNED_OUT') start(session); });
+</script>
+</body>
+</html>
