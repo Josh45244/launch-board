@@ -585,7 +585,7 @@ function bigHTML(l, now) {
 // ---- Photography: looks months ahead, one block per upcoming collection ----
 const PHOTO_WEEKS = 13, PHOTOS_DUE_DAYS = 21; // photos wanted 3 weeks before release, so listings and ads have time
 const relDate = (d) => new Date(d + 'T20:00:00Z');
-const cleanTitle = (t) => t.replace(/\s+(S|M|S\s*&\s*M)?\s*(release)?\s*\(?\d{1,2}\/\d{1,2}\)?.*$/i, '').replace(/\s+(S|M)$/,'').trim() || t;
+const cleanTitle = (t) => t.replace(/\s+\(?\d{1,2}\/\d{1,2}.*$/, '').replace(/\s+(release|S\s*&\s*M|S|M)\b.*$/i, '').trim() || t;
 function photoState(p) {
   if (p.flatlay === 'Done' || (p.photo_count ?? 0) > 0) return 'shot';
   if (SAMPLE_OK.includes(p.sample) || p.madlyn_recv === 'YES') return 'ready';
@@ -600,8 +600,8 @@ function photoViewHTML() {
   const blocks = groups.map(({ g, ps }) => {
     const rel = relDate(g.release_on), due = addDays(rel, -PHOTOS_DUE_DAYS);
     const n = { shot: 0, ready: 0, waiting: 0 }; ps.forEach((p) => n[photoState(p)]++);
-    const weeks = Math.round((due - now) / 864e5 / 7);
-    const dueTxt = due < now ? `Photos were due ${fShort(due)}` : `Photos due ${fShort(due)} · ${weeks <= 1 ? 'this week' : 'in ' + weeks + ' weeks'}`;
+    const days = Math.ceil((due - now) / 864e5), weeks = Math.round(days / 7);
+    const dueTxt = due < now ? `Photos were due ${fShort(due)}` : `Photos due ${fShort(due)} · ${days <= 1 ? 'tomorrow' : days < 14 ? 'in ' + days + ' days' : 'in ' + weeks + ' weeks'}`;
     const late = due < now && n.shot < ps.length;
     const ships = (S.ships || []).filter((x) => x.monday_group === g.id);
     const folder = g.drive_folder_id ? `<a class="folder" href="https://drive.google.com/drive/folders/${esc(g.drive_folder_id)}" target="_blank" rel="noopener">Photo folder ↗</a>` : '';
