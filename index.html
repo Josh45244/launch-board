@@ -197,6 +197,7 @@ dialog::backdrop{background:rgba(10,10,10,.35)}
 .livedot.soon::before{animation:none}
 .bnext{font-size:14px;font-weight:500;color:var(--mute)}
 .bnext.you{color:var(--human-ink);font-weight:600}
+.bnext.ok{color:var(--agent)}
 .nexts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:10px}
 .nx{text-align:left;border:0;background:var(--box);box-shadow:inset 0 0 0 1px var(--line);border-radius:var(--r-tile);padding:14px 16px;display:flex;flex-direction:column;gap:6px}
 .nx:hover{background:var(--inset)}
@@ -413,14 +414,27 @@ function isLive(l, now) {
   if (go > now) return false;
   return l.ends_at ? new Date(l.ends_at) > now : sameDay(go, now);
 }
+// The board only states what it checked. Shopify facts come from l.shopify_check (read from the
+// real store, with a time); nothing is called overdue or broken from the board's own records.
+function shopifyLine(l) {
+  const c = l.shopify_check;
+  if (!c) return { t: 'Not checked in Shopify yet', you: false, faint: true };
+  const when = ' · checked ' + fTime(c.checked_at);
+  if (c.verdict === 'on_store') return { t: '✓ On the store in Shopify' + when, ok: true };
+  if (c.verdict === 'scheduled') return { t: '✓ Scheduled in Shopify' + when, ok: true };
+  if (c.verdict === 'not_ready') return { t: c.note + when, you: true };
+  if (c.verdict === 'not_found') return { t: "Couldn't find it in Shopify by this name" + when, you: false, faint: true };
+  return { t: "Couldn't reach Shopify" + when, you: false, faint: true };
+}
 function nextStep(l) {
   const st = stepsOf(l.id), s = current(st);
+  const c = l.shopify_check;
+  if (c && c.verdict === 'not_ready') return shopifyLine(l);
   if (!s) return { t: 'All steps done', you: false };
-  if (st.some((x) => x.status === 'failed')) return { t: 'Needs a look', you: true };
+  if (s.key === 'shopify') return shopifyLine(l);
   if (NEEDS_YOU(s)) return { t: 'Needs you: approve ' + SHORT[s.key], you: true };
   if (s.status === 'waiting') return { t: 'Waiting: ' + SHORT[s.key], you: false };
-  if (s.due_at && s.key !== 'live_check' && new Date(s.due_at) < new Date()) return { t: `${SHORT[s.key]} is overdue (was due ${fShort(s.due_at)})`, you: true };
-  return { t: 'Next: ' + SHORT[s.key] + (s.due_at && s.key !== 'live_check' ? ' · due ' + fShort(s.due_at) : ''), you: false };
+  return { t: 'Next: ' + SHORT[s.key], you: false };
 }
 function segsHTML(l) {
   return stepsOf(l.id).map((s) => {
@@ -438,7 +452,8 @@ function bigHTML(l, now) {
     <span class="bname">${esc(l.name)}</span>
     ${l.offer || l.discount_code ? `<span class="sub">${[l.offer && esc(l.offer), l.discount_code && 'Code ' + esc(l.discount_code)].filter(Boolean).join(' · ')}</span>` : ''}
     <span class="segs">${segsHTML(l)}</span>
-    <span class="bnext${n.you ? ' you' : ''}">${esc(n.t)}</span></button>`;
+    <span class="bnext${n.you ? ' you' : ''}${n.ok ? ' ok' : ''}">${esc(n.t)}</span>
+    ${n.t !== shopifyLine(l).t ? `<span class="bnext${shopifyLine(l).ok ? ' ok' : ''}" style="font-size:12.5px">${esc(shopifyLine(l).t)}</span>` : ''}</button>`;
 }
 function nowHTML() {
   const now = new Date();
@@ -446,7 +461,7 @@ function nowHTML() {
   const next = S.near.filter((l) => !today.includes(l) && new Date(l.go_live_at) > now).slice(0, 4);
   const nx = (l) => { const ty = TYPES[l.type], n = nextStep(l); return `<button class="nx${S.sel === l.id ? ' sel' : ''}" data-pick="${l.id}">
     <span class="when">${fDay(l.go_live_at)} · ${fTime(l.go_live_at)}</span><b>${esc(l.name)}</b>
-    <span class="tag" style="color:${ty.fg}">${ty.label}</span><span class="bnext${n.you ? ' you' : ''}" style="font-size:13px">${esc(n.t)}</span></button>`; };
+    <span class="tag" style="color:${ty.fg}">${ty.label}</span><span class="bnext${n.you ? ' you' : ''}${n.ok ? ' ok' : ''}" style="font-size:13px">${esc(n.t)}</span></button>`; };
   return `<section class="now">
     <div class="nowhead"><h2>Live now</h2><span class="sub">${today.length ? `${today.length} today` : 'Nothing live right now'}</span></div>
     ${today.length ? `<div class="bigs">${today.map((l) => bigHTML(l, now)).join('')}</div>` : ''}
@@ -526,7 +541,8 @@ function cardHTML(l) {
   const segs = segsHTML(l);
   const w = l.waiting_on ? 'Waiting on ' + l.waiting_on.replace(/^waiting on /i, '').replace(/^./, (c) => c.toLowerCase()) : S.admin && S.priv[l.id];
   const wait = w ? `<span class="wait">${esc(w)}</span>` : '';
-  const failed = st.some((s) => s.status === 'failed') ? `<span class="wait" style="background:var(--failBg);color:var(--fail)">Needs a look</span>` : '';
+  // A failed practice live check isn't a fact about the store, so it isn't flagged here.
+  const failed = st.some((s) => s.status === 'failed' && s.key !== 'live_check') || l.shopify_check?.verdict === 'not_ready' ?`<span class="wait" style="background:var(--failBg);color:var(--fail)">Needs a look</span>` : '';
   return `<button class="card${S.sel === l.id ? ' sel' : ''}${S.drag === l.id ? ' drag' : ''}" draggable="true" data-launch="${l.id}" aria-pressed="${S.sel === l.id}" style="--tc:${ty.fg}">
     <span class="ctop"><span class="tag" style="color:${ty.fg}">${ty.label}</span>${l.go_live_at ? `<span class="ctime">${fTime(l.go_live_at)}</span>` : ''}</span>
     <span class="cname">${esc(l.name)}</span>
@@ -571,6 +587,10 @@ function proofFor(l, s) {
   const open = (k, title, body) => `<details class="proof"${S.open[k] ? ' open' : ''} data-open="${k}"><summary>${title}</summary><div class="proofbody">${body}</div></details>`;
   const out = [];
   if (s.key === 'shopify') {
+    const c = l.shopify_check;
+    const state = (i) => i.status !== 'ACTIVE' ? i.status.toLowerCase() : i.on_store ? 'on the store' : i.scheduled_for ? 'scheduled for ' + fDay(i.scheduled_for) : 'not on the store';
+    out.push(`<p class="note1"><b>${esc(shopifyLine(l).t)}</b>${c && c.note ? '<br>' + esc(c.note) : ''}</p>`);
+    if (c && c.items && c.items.length) out.push(open('chk', `What Shopify shows · ${c.items.length}`, c.items.map((i) => `<div class="kv"><b>${esc(i.title)}</b><span>${i.kind === 'collection' ? 'Collection · ' : ''}${esc(state(i))}</span></div>`).join('')));
     const sh = l.shopify || {};
     if ((sh.products || []).length) out.push(open('prod', `${sh.products.length} product${sh.products.length > 1 ? 's' : ''} in Shopify`,
       sh.products.map((p) => `<div class="kv"><b>${esc(p.title)}</b><span>${p.compare_at_price && p.compare_at_price > p.price ? `<s>${money(p.compare_at_price)}</s> ` : ''}${money(p.price)} · ${p.published_at ? 'publishes ' + fDay(p.published_at) : 'draft'}</span></div>`).join('')));
@@ -762,6 +782,9 @@ async function start(session) {
     channel = db.channel('board');
     ['launches', 'steps', 'log', 'jobs'].forEach((table) => channel.on('postgres_changes', { event: '*', schema: 'public', table }, reloadSoon));
     channel.subscribe();
+    // Ask the server to re-check Shopify now (read only; it skips if checked in the last minute).
+    fetch(SB_URL + '/functions/v1/runner', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + session.access_token }, body: JSON.stringify({ action: 'verify' }) })
+      .then(() => reloadSoon()).catch(() => {});
   }
   await load();
 }
