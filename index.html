@@ -537,7 +537,7 @@ function tilesHTML(ps, big) {
   return `<span class="tiles${big ? ' big' : ''}">
     ${t('t-sample', 'Samples', `${sample}/${n} here`, transit ? `${transit} in transit` : '')}
     ${t('t-photo', 'Photos', `${shot}/${n} shot`, need ? `${need} need a photo` : '')}
-    ${t('t-list', 'Listing', `${listed}/${n} done`, listed < n && shot ? 'Monday shows not listed yet' : '')}
+    ${t('t-list', 'Listing', `${listed}/${n} marked on Monday`, 'Shopify check coming next')}
     ${t('t-inv', 'Production', `${ordered}/${n} ordered`, shipped ? `${shipped} shipped · Flexport not connected yet` : 'Flexport not connected yet')}
   </span>`;
 }
