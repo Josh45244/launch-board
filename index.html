@@ -187,6 +187,25 @@ dialog::backdrop{background:rgba(10,10,10,.35)}
 .traycards{display:flex;gap:8px;flex-wrap:wrap;padding-bottom:12px}
 /* Live now band */
 .now{margin-bottom:22px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:6px}
+.tile{border-radius:12px;padding:9px 11px;display:flex;flex-direction:column;gap:1px}
+.tile b{font-size:12px;font-weight:600;letter-spacing:.01em}
+.tile .tv{font-size:16px;font-weight:600;letter-spacing:-.02em}
+.tile small{font-size:11.5px;opacity:.85}
+.t-sample{background:#FAEEDA;color:#633806}.t-photo{background:#FBEAF0;color:#72243E}
+.t-list{background:#E1F5EE;color:#085041}.t-inv{background:#E6F1FB;color:#0C447C}
+.panel .tiles{margin:6px 0 14px}
+.prods{margin:8px 0 16px}
+.prodlegend{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 8px}
+.prodlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.prodlist li{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;padding:9px 2px;border-top:1px solid var(--line)}
+.prodlist a{color:var(--ink);font-weight:500;font-size:14.5px;text-decoration:none}
+.prodlist a:hover{text-decoration:underline}
+.pcs{display:flex;gap:4px;flex-wrap:wrap}
+.pc{font-size:12px;font-weight:600;border-radius:999px;padding:3px 9px}
+.pc.none{opacity:.45}
+.mline{font-size:12px;color:#0F6E56;font-weight:600}
+.mgcard{box-shadow:inset 0 0 0 1.5px #9FE1CB}
 .dayview{display:grid;grid-template-columns:minmax(150px,190px) 1fr;gap:14px;align-items:start}
 .dayview .col.mini{min-height:0;opacity:.85}
 .focus{background:var(--box);box-shadow:var(--lift);border-radius:var(--r-card);padding:22px 22px 24px}
@@ -326,13 +345,18 @@ async function load() {
   const from = addDays(S.weekStart, -7).toISOString();
   const to = addDays(S.weekStart, 14).toISOString();
   const now = new Date().toISOString(), today = todayStart();
-  const [l, c, soon, running] = await Promise.all([
+  const [l, c, soon, running, mg, mp, linked] = await Promise.all([
     db.from('launches').select('*').or(`go_live_at.is.null,and(go_live_at.gte.${from},go_live_at.lt.${to})`).order('go_live_at', { nullsFirst: true }),
     db.from('connectors').select('*').order('name'),
     // For the "Live now" band, whatever week the calendar shows: today plus the next few days, and sales still running.
     db.from('launches').select('*').gte('go_live_at', today.toISOString()).lt('go_live_at', addDays(today, NEXT_DAYS + 1).toISOString()).order('go_live_at'),
     db.from('launches').select('*').lte('go_live_at', now).gt('ends_at', now).order('go_live_at'),
+    db.from('monday_groups').select('*').order('ord'),
+    db.from('monday_products').select('*'),
+    db.from('launches').select('monday_group').not('monday_group', 'is', null),
   ]);
+  S.mg = mg.data ?? []; S.mp = mp.data ?? [];
+  S.linkedGroups = new Set((linked.data ?? []).map((x) => x.monday_group));
   S.launches = l.data ?? [];
   S.connectors = c.data ?? [];
   const near = new Map();
@@ -487,13 +511,54 @@ function bigHTML(l, now) {
     ? `Live since ${fTime(go)} · ${dur(now - go)}` + (l.ends_at ? ` · ends ${sameDay(l.ends_at, now) ? fTime(l.ends_at) : fDay(l.ends_at)}` : '')
     : `Goes live at ${fTime(go)} · in ${dur(go - now)}`;
   const facts = [shopifyLine(l), maestraLine(l), metaLine()];
+  const g = l.monday_group && mGroup(l.monday_group);
+  if (g?.release_on && dayKey(new Date(g.release_on + 'T20:00:00Z')) !== dayKey(go)) facts.push({ t: `Monday says this releases ${fShort(g.release_on + 'T20:00:00Z')}`, you: true });
   return `<button class="big${S.sel === l.id ? ' sel' : ''}" data-pick="${l.id}">
     <span class="row" style="justify-content:space-between"><span class="tag" style="color:${ty.fg}">${ty.label}</span><span class="livedot${live ? '' : ' soon'}">${when}</span></span>
     <span class="bname">${esc(l.name)}</span>
     ${l.offer || l.discount_code ? `<span class="sub">${[l.offer && esc(l.offer), l.discount_code && 'Code ' + esc(l.discount_code)].filter(Boolean).join(' · ')}</span>` : ''}
     <span class="segs">${segsHTML(l)}</span>
+    ${l.monday_group ? tilesHTML(mProducts(l.monday_group), true) : ''}
     <span class="facts">${facts.map((f) => `<span class="fact${f.ok ? ' ok' : f.you ? ' you' : ''}">${f.ok ? '✓' : f.you ? '!' : '·'} ${esc(f.t.replace(/^✓\s*/, ''))}</span>`).join('')}</span></button>`;
 }
+// ---- Monday products (read-only copy of the New Product Development board) ----
+const NOT_PRODUCT = /^(new item|bundles?|collection board|books|ideas|examples|design|link to photos|current collection|photo inspo)$/i;
+function mProducts(gid) { return (S.mp || []).filter((p) => p.group_id === gid && !NOT_PRODUCT.test(p.name.trim()) && p.status !== 'CANCELLED'); }
+const mGroup = (gid) => (S.mg || []).find((g) => g.id === gid);
+const SAMPLE_OK = ['HERE', 'Done', 'Use existing Sample'], LIST_OK = ['Done', 'Existing Listing'];
+function tilesHTML(ps, big) {
+  if (!ps.length) return '';
+  const n = ps.length, c = (f) => ps.filter(f).length;
+  const sample = c((p) => SAMPLE_OK.includes(p.sample)), transit = c((p) => p.sample === 'In transit');
+  const shot = c((p) => p.flatlay === 'Done'), need = c((p) => p.flatlay === 'NEED PHOTO');
+  const listed = c((p) => LIST_OK.includes(p.retail_listing));
+  const shipped = c((p) => p.status === 'Shipped'), ordered = c((p) => /^Ordered/.test(p.status || '') || p.status === 'Done');
+  const t = (cls, label, val, sub) => `<span class="tile ${cls}"><b>${label}</b><span class="tv">${val}</span>${sub ? `<small>${sub}</small>` : ''}</span>`;
+  return `<span class="tiles${big ? ' big' : ''}">
+    ${t('t-sample', 'Samples', `${sample}/${n} here`, transit ? `${transit} in transit` : '')}
+    ${t('t-photo', 'Photos', `${shot}/${n} shot`, need ? `${need} need a photo` : '')}
+    ${t('t-list', 'Listing', `${listed}/${n} done`, listed < n && shot ? 'Monday shows not listed yet' : '')}
+    ${t('t-inv', 'Production', `${ordered}/${n} ordered`, shipped ? `${shipped} shipped · Flexport not connected yet` : 'Flexport not connected yet')}
+  </span>`;
+}
+const chip = (cls, v) => v ? `<span class="pc ${cls}">${esc(v)}</span>` : `<span class="pc ${cls} none">–</span>`;
+function productListHTML(gid) {
+  const ps = mProducts(gid), g = mGroup(gid);
+  if (!g) return '';
+  const synced = ps.length ? ps.reduce((a, p) => (p.synced_at > a ? p.synced_at : a), '') : g.synced_at;
+  return `<div class="prods"><div class="sdhead"><h3>Products on Monday</h3><span class="by">${esc(g.title)} · copied ${fDay(synced)}, ${fTime(synced)}</span></div>
+    ${ps.length ? `<div class="prodlegend"><span class="pc t-sample">Sample</span><span class="pc t-photo">Flatlay</span><span class="pc t-list">Retail listing</span><span class="pc t-inv">Status</span></div>
+    <ul class="prodlist">${ps.map((p) => `<li><a href="https://sarahssilks.monday.com/boards/18392651082/pulses/${esc(p.id)}" target="_blank" rel="noopener">${esc(p.name)}</a>
+      <span class="pcs">${chip('t-sample', p.sample)}${chip('t-photo', p.flatlay)}${chip('t-list', p.retail_listing)}${chip('t-inv', p.status + (p.ship_date ? ' · ships ' + fShort(p.ship_date + 'T20:00:00Z') : ''))}</span></li>`).join('')}</ul>` : '<p class="muted">No products in this Monday group yet.</p>'}</div>`;
+}
+function mgCardHTML(g, big) {
+  const ps = mProducts(g.id);
+  return `<button class="${big ? 'big mgbig' : 'card mgcard'}${S.selG === g.id ? ' sel' : ''}" data-mg="${g.id}">
+    <span class="ctop"><span class="tag" style="color:#0F6E56">From Monday</span><span class="ctime">${ps.length} products</span></span>
+    <span class="${big ? 'bname' : 'cname'}">${esc(g.title.replace(/\s+(S|M|S & M)?\s*release.*$/i, '').replace(/\s+(S|M)\s+\d.*$/, ''))}</span>
+    ${big ? tilesHTML(ps, true) : ''}<span class="sub" style="font-size:12px">Not on the board as a launch yet</span></button>`;
+}
+const mgOn = (day) => (S.mg || []).filter((g) => g.release_on && !S.linkedGroups?.has(g.id) && dayKey(new Date(g.release_on + 'T20:00:00Z')) === dayKey(day));
 const dur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; };
 function launchesOn(day) { return dated().filter((l) => sameDay(new Date(l.go_live_at), day)); }
 function duesOn(day) {
@@ -515,7 +580,7 @@ function colHTML(day, i, extra) {
   const cls = ['col', extra || '', sameDay(day, today) ? 'today' : '', dayKey(day) < dayKey(today) ? 'past' : '', S.over === i ? 'over' : ''].join(' ');
   return `<div class="${cls}" data-day="${i}">
     <div class="dayhead"><span class="dow">${fmt(day, { weekday: 'short' })}</span><span class="num">${pt(day).d}</span></div>
-    <div class="stack">${launchesOn(day).map(cardHTML).join('')}${dues.length ? `<div class="dues"><span class="duel">Due</span>${dues.map(chipHTML).join('')}</div>` : ''}</div></div>`;
+    <div class="stack">${launchesOn(day).map(cardHTML).join('')}${mgOn(day).map((g) => mgCardHTML(g)).join('')}${dues.length ? `<div class="dues"><span class="duel">Due</span>${dues.map(chipHTML).join('')}</div>` : ''}</div></div>`;
 }
 // One day at a time: the focus day big in the middle, the day before small on the left, the next 5 days below.
 function dayViewHTML() {
@@ -533,7 +598,7 @@ function dayViewHTML() {
     <div class="yday">${colHTML(addDays(S.weekStart, 0), 0, 'mini')}</div>
     <div class="focus${S.over === 1 ? ' over' : ''}" data-day="1">
       <div class="nowhead"><h2>${isToday ? 'Today' : fmt(focus, { weekday: 'long' })}</h2><span class="sub">${fmt(focus, { month: 'long', day: 'numeric' })}${isToday ? ' · ' + fTime(now) + ' PT' : ''}</span></div>
-      ${mine.length ? `<div class="bigs">${mine.map((l) => bigHTML(l, now)).join('')}</div>` : `<p class="muted" style="margin:0 4px">No launch ${isToday ? 'today' : 'this day'}.</p>`}
+      ${mine.length || mgOn(focus).length ? `<div class="bigs">${mine.map((l) => bigHTML(l, now)).join('')}${mgOn(focus).map((g) => mgCardHTML(g, true)).join('')}</div>` : `<p class="muted" style="margin:0 4px">No launch ${isToday ? 'today' : 'this day'}.</p>`}
       ${todo ? `<div class="nowhead" style="margin-top:20px"><h3>Due ${isToday ? 'today' : 'this day'}</h3><span class="sub">for upcoming launches</span></div><div class="todos">${todo}</div>` : ''}
     </div>
   </section>
@@ -631,7 +696,7 @@ function cardHTML(l) {
   return `<button class="card${S.sel === l.id ? ' sel' : ''}${S.drag === l.id ? ' drag' : ''}" draggable="true" data-launch="${l.id}" aria-pressed="${S.sel === l.id}" style="--tc:${ty.fg}">
     <span class="ctop"><span class="tag" style="color:${ty.fg}">${ty.label}</span>${l.go_live_at ? `<span class="ctime">${fTime(l.go_live_at)}</span>` : ''}</span>
     <span class="cname">${esc(l.name)}</span>
-    <span class="segs" role="img" aria-label="${done} of 6 steps done">${segs}</span>${wait}${failed}</button>`;
+    <span class="segs" role="img" aria-label="${done} of 6 steps done">${segs}</span>${l.monday_group && mProducts(l.monday_group).length ? `<span class="mline">${mProducts(l.monday_group).length} products on Monday</span>` : ''}${wait}${failed}</button>`;
 }
 
 function actionFor(l, st) {
@@ -727,6 +792,15 @@ async function setLive(id, on) {
   await load();
 }
 function panelHTML() {
+  if (S.selG) {
+    const g = mGroup(S.selG);
+    if (!g) return '';
+    return `<section class="panel" aria-label="${esc(g.title)}"><div class="panelhead"><div>
+      <span class="tag" style="color:#0F6E56">From Monday</span><h2>${esc(g.title)}</h2>
+      <div class="sub">${g.release_on ? 'Monday release ' + fDay(g.release_on + 'T20:00:00Z') + ' · ' : ''}Not on the board as a launch yet</div></div>
+      <div class="row"><button class="icon" data-act="close" aria-label="Close">${ICON.close}</button></div></div>
+      ${tilesHTML(mProducts(g.id), true)}${productListHTML(g.id)}</section>`;
+  }
   const l = byId(S.sel);
   if (!l) return '';
   const ty = TYPES[l.type];
@@ -775,7 +849,7 @@ function panelHTML() {
     </div><div class="row"><span class="count">${done}/${st.length}</span><button class="icon" data-act="close" aria-label="Close">${ICON.close}</button></div></div>
     <ol class="steps">${steps}</ol>
     <div class="legend"><span><i style="background:var(--agent)"></i>Automatic</span><span><i style="background:var(--human)"></i>You</span></div>
-    ${detail}${demo}${liveHTML(l)}
+    ${l.monday_group ? productListHTML(l.monday_group) : ''}${detail}${demo}${liveHTML(l)}
     ${S.admin ? `<div class="foot"><button class="link" data-del="${l.id}">Delete launch</button></div>` : ''}</section>`;
 }
 
@@ -828,13 +902,14 @@ document.addEventListener('click', async (e) => {
   if (act === 'today') { S.weekStart = stripStart(new Date()); return load(); }
   if (act === 'add') return openAdd();
   if (act === 'cancelAdd') return document.getElementById('addDlg').close();
-  if (act === 'close') { S.sel = null; return render(); }
+  if (act === 'close') { S.sel = null; S.selG = null; return render(); }
+  if (t.dataset.mg) { S.selG = S.selG === t.dataset.mg ? null : t.dataset.mg; S.sel = null; render(); document.querySelector('.panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (t.dataset.stepk) { S.step = t.dataset.stepk; return render(); }
   if (act === 'log') { S.showLog = !S.showLog; if (S.showLog) await loadLog(); return render(); }
   if (act === 'signout') { await db.auth.signOut(); return; }
   if (t.dataset.type) { t.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === t)); return; }
   const pick = t.dataset.launch || t.dataset.pick;
-  if (pick) { S.sel = S.sel === pick && t.dataset.launch ? null : pick; S.step = null; S.showLog = false; if (S.sel) await loadLog(); render(); if (S.sel && !t.dataset.launch) document.querySelector('.panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (pick) { S.selG = null; S.sel = S.sel === pick && t.dataset.launch ? null : pick; S.step = null; S.showLog = false; if (S.sel) await loadLog(); render(); if (S.sel && !t.dataset.launch) document.querySelector('.panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (t.dataset.run) { const s = S.steps.find((x) => x.id === t.dataset.run); if (s) runStep(s); return; }
   if (t.dataset.sim) { simulate(t.dataset.sim, t.dataset.simL); return; }
   if (t.dataset.preview) { previewLive(t.dataset.preview); return; }
