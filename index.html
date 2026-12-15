@@ -136,6 +136,11 @@ h2{margin:8px 0 6px;font-weight:600;font-size:clamp(26px,2.6vw,34px);line-height
 .minilog .ok{color:var(--agent);font-weight:700}
 .minilog .no{color:var(--fail);font-weight:700}
 .foot{margin-top:14px}
+.livebox{margin-top:14px;padding:12px 14px;border:1px solid var(--line,#e5e5e5);border-radius:12px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-size:13.5px}
+.livebox ul{flex-basis:100%;margin:2px 0;padding-left:18px}
+.livebox p{flex-basis:100%;margin:0}
+.livebox.on{border-color:var(--fail)}
+.livebox.on b{color:var(--fail)}
 .box{border-radius:var(--r-tile);padding:16px 18px;font-size:14px;background:var(--inset)}
 .box h3{margin:0 0 12px;font-family:var(--mono);font-size:10.5px;font-weight:500;text-transform:uppercase;letter-spacing:.1em;color:var(--acc-ink)}
 .box p{margin:0 0 8px;line-height:1.45;color:var(--mute)}
@@ -610,6 +615,37 @@ function proofFor(l, s) {
   return out.join('');
 }
 
+// "Make live": Josh only. Shows what the board would do in the real store (read from Shopify, nothing changed),
+// then asks to confirm. Marking a launch live changes nothing by itself: the Shopify step still waits for a click.
+function liveHTML(l) {
+  if (!S.admin) return '';
+  const shopLive = S.connectors.some((c) => c.name === 'shopify' && c.mode === 'live');
+  const dis = S.busy ? ' disabled' : '';
+  if (l.live) return `<div class="livebox on"><b>Live in Shopify</b><span class="muted">Steps on this launch change the real store.</span><button class="mini" data-unlive="${l.id}"${dis}>Turn off live</button></div>`;
+  if (!shopLive) return '';
+  const p = S.preview && S.preview.id === l.id ? S.preview : null;
+  if (!p) return `<div class="livebox"><b>Practice</b><span class="muted">Nothing on this launch touches the real store.</span><button class="mini" data-preview="${l.id}"${dis}>Make live…</button></div>`;
+  return `<div class="livebox"><b>${p.ready ? 'What making this live will do in Shopify' : "Can't make this live yet"}</b>
+    <ul>${p.lines.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+    ${p.ready ? `<p class="muted">Checked in Shopify just now. Nothing happens until you run the Shopify step after confirming.</p>` : ''}
+    <div class="row">${p.ready ? `<button class="approve" data-golive="${l.id}"${dis}>Make live</button>` : ''}<button class="mini" data-act="cancelPreview">Cancel</button></div></div>`;
+}
+async function previewLive(id) {
+  if (S.busy) return;
+  S.busy = true; render(); toast('Checking Shopify…');
+  try {
+    const { data: { session } } = await db.auth.getSession();
+    const r = await fetch(SB_URL + '/functions/v1/runner', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + session.access_token }, body: JSON.stringify({ action: 'preview_live', launch_id: id }) });
+    const out = await r.json();
+    if (out.error) toast(out.error, true); else { S.preview = { id, ready: out.ready, lines: out.lines || [] }; toast(out.ready ? 'Here is what it will do' : "Can't make it live yet"); }
+  } catch (e) { toast('Something went wrong: ' + e.message, true); }
+  S.busy = false; render();
+}
+async function setLive(id, on) {
+  const { error } = await db.from('launches').update({ live: on }).eq('id', id);
+  if (error) toast(error.message, true); else { S.preview = null; toast(on ? 'Live. Run the Shopify step when you are ready.' : 'Back to practice'); }
+  await load();
+}
 function panelHTML() {
   const l = byId(S.sel);
   if (!l) return '';
@@ -659,7 +695,7 @@ function panelHTML() {
     </div><div class="row"><span class="count">${done}/${st.length}</span><button class="icon" data-act="close" aria-label="Close">${ICON.close}</button></div></div>
     <ol class="steps">${steps}</ol>
     <div class="legend"><span><i style="background:var(--agent)"></i>Automatic</span><span><i style="background:var(--human)"></i>You</span></div>
-    ${detail}${demo}
+    ${detail}${demo}${liveHTML(l)}
     ${S.admin ? `<div class="foot"><button class="link" data-del="${l.id}">Delete launch</button></div>` : ''}</section>`;
 }
 
@@ -721,6 +757,10 @@ document.addEventListener('click', async (e) => {
   if (pick) { S.sel = S.sel === pick && t.dataset.launch ? null : pick; S.step = null; S.showLog = false; if (S.sel) await loadLog(); render(); if (S.sel && !t.dataset.launch) document.querySelector('.panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (t.dataset.run) { const s = S.steps.find((x) => x.id === t.dataset.run); if (s) runStep(s); return; }
   if (t.dataset.sim) { simulate(t.dataset.sim, t.dataset.simL); return; }
+  if (t.dataset.preview) { previewLive(t.dataset.preview); return; }
+  if (act === 'cancelPreview') { S.preview = null; return render(); }
+  if (t.dataset.golive) { const l = byId(t.dataset.golive); if (l && confirm(`Make "${l.name}" live? Its Shopify step will then change the real store when run.`)) setLive(l.id, true); return; }
+  if (t.dataset.unlive) { setLive(t.dataset.unlive, false); return; }
   if (t.dataset.approve) { const s = S.steps.find((x) => x.id === t.dataset.approve); if (s) approve(s); return; }
   if (t.dataset.copy) { try { await navigator.clipboard.writeText(t.dataset.copy); toast('Copied'); } catch { toast('Copy failed', true); } return; }
   if (t.dataset.del) {
