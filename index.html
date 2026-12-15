@@ -187,6 +187,25 @@ dialog::backdrop{background:rgba(10,10,10,.35)}
 .traycards{display:flex;gap:8px;flex-wrap:wrap;padding-bottom:12px}
 /* Live now band */
 .now{margin-bottom:22px}
+.dayview{display:grid;grid-template-columns:minmax(150px,190px) 1fr;gap:14px;align-items:start}
+.dayview .col.mini{min-height:0;opacity:.85}
+.focus{background:var(--box);box-shadow:var(--lift);border-radius:var(--r-card);padding:22px 22px 24px}
+.focus.over{box-shadow:inset 0 0 0 1.5px var(--acc)}
+.focus .big{box-shadow:inset 0 0 0 1px var(--line)}
+.grid.five{grid-template-columns:repeat(5,minmax(160px,1fr));min-width:820px}
+.grid.five .col{min-height:260px}
+.facts{display:flex;flex-direction:column;gap:5px}
+.fact{font-size:13.5px;color:var(--faint);line-height:1.35}
+.fact.ok{color:var(--agent)}
+.fact.you{color:var(--human-ink);font-weight:600}
+.todos{display:flex;flex-direction:column;gap:6px}
+.todo{display:flex;gap:10px;align-items:flex-start;text-align:left;border:0;background:var(--inset);border-radius:var(--r-tile);padding:10px 12px}
+.todo b{display:block;font-size:14px;font-weight:600}
+.todo small{display:block;font-size:12.5px;color:var(--mute);margin-top:2px}
+.todo .tk{font-size:15px;line-height:1.2;color:var(--human-ink)}
+.todo.done .tk{color:var(--agent)}
+.todo.done b{color:var(--mute)}
+@media (max-width:760px){.dayview{grid-template-columns:1fr}.yday{order:2}}
 .nowhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:0 4px 12px}
 .nowhead h2{margin:0;font-size:26px}
 .nowhead h3{margin:0;font-size:17px;font-weight:600;letter-spacing:-.03em}
@@ -257,12 +276,14 @@ const dtf = new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric', mo
 function pt(d) { const p = {}; dtf.formatToParts(new Date(d)).forEach((x) => (p[x.type] = x.value)); return { y: +p.year, m: +p.month, d: +p.day, h: +p.hour % 24, min: +p.minute }; }
 function ptToUtc(y, m, d, h, min) { const guess = Date.UTC(y, m - 1, d, h, min); const p = pt(guess); return new Date(guess - (Date.UTC(p.y, p.m - 1, p.d, p.h, p.min) - guess)); }
 const dayKey = (d) => { const p = pt(d); return p.y * 10000 + p.m * 100 + p.d; };
+// The board shows one day at a time: the day before (small), the focus day (big), then the next 5.
+function stripStart(d) { const p = pt(d); const y = new Date(Date.UTC(p.y, p.m - 1, p.d - 1)); return ptToUtc(y.getUTCFullYear(), y.getUTCMonth() + 1, y.getUTCDate(), 12, 0); }
 function mondayOf(d) { const p = pt(d); const k = (new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay() + 6) % 7; const mo = new Date(Date.UTC(p.y, p.m - 1, p.d - k)); return ptToUtc(mo.getUTCFullYear(), mo.getUTCMonth() + 1, mo.getUTCDate(), 12, 0); }
 function addDays(d, n) { return new Date(new Date(d).getTime() + n * 86400000); }
 function sameDay(a, b) { return dayKey(a) === dayKey(b); }
 const fmt = (d, o) => new Date(d).toLocaleString('en-US', { timeZone: TZ, ...o });
 const isoDate = (d) => { const p = pt(d); return p.y + '-' + String(p.m).padStart(2, '0') + '-' + String(p.d).padStart(2, '0'); };
-S.weekStart = mondayOf(new Date());
+S.weekStart = stripStart(new Date());
 const fTime = (d) => fmt(d, { hour: 'numeric', minute: '2-digit' });
 const fDay = (d) => fmt(d, { weekday: 'short', month: 'short', day: 'numeric' });
 const fShort = (d) => fmt(d, { month: 'short', day: 'numeric' });
@@ -377,7 +398,7 @@ async function simulate(scenario, launchId) {
       toast(out.message);
       if (out.launch_id) { S.sel = out.launch_id; S.showLog = false; }
       const { data } = await db.from('launches').select('go_live_at').eq('id', S.sel).single();
-      if (data?.go_live_at) S.weekStart = mondayOf(data.go_live_at);
+      if (data?.go_live_at) S.weekStart = stripStart(data.go_live_at);
     }
   } catch (e) { toast('Something went wrong: ' + e.message, true); }
   S.busy = false;
@@ -410,7 +431,7 @@ function render() {
     app.innerHTML = `<div class="center"><div class="signin"><h2>Not on the list yet</h2><p class="muted">${esc(S.session.user.email)} isn't allowed on the Launch Board. Ask Josh to add you.</p><button class="second" data-act="signout">Sign out</button></div></div>`;
     return;
   }
-  app.innerHTML = `<div class="wrap">${headerHTML()}${nowHTML()}<div class="scroller"><div class="grid">${daysHTML()}</div></div>${trayHTML()}${panelHTML()}</div>`;
+  app.innerHTML = `<div class="wrap">${headerHTML()}${dayViewHTML()}${trayHTML()}${panelHTML()}</div>`;
 }
 
 // ---- Live now: the top band. Bigger cards for what's live, then the next few days. ----
@@ -431,12 +452,25 @@ function shopifyLine(l) {
   if (c.verdict === 'not_found') return { t: "Couldn't find it in Shopify by this name" + when, you: false, faint: true };
   return { t: "Couldn't reach Shopify" + when, you: false, faint: true };
 }
+const MAESTRA_WORD = { ReadyForSend: 'scheduled', MainPartSendingInProcess: 'sending now', Completed: 'sent', InDevelopment: 'draft, not scheduled', ActionTemplatesCreated: 'set up', StoppedBecauseOfSpam: 'stopped (spam)' };
+// What Maestra shows for this launch's day (written by the Maestra check). Never inferred.
+function maestraLine(l) {
+  const c = l.maestra_check;
+  if (!c) return { t: 'Email + SMS: not checked in Maestra yet', faint: true };
+  const when = ' · checked ' + fTime(c.checked_at);
+  if (!c.items || !c.items.length) return { t: 'Nothing in Maestra dated this day' + when, you: !!l.go_live_at && new Date(l.go_live_at) > new Date() };
+  const ok = c.items.every((i) => ['ReadyForSend', 'MainPartSendingInProcess', 'Completed'].includes(i.status));
+  return { t: c.items.map((i) => `${i.channel === 'Email' ? 'Email' : i.channel} “${i.name}”: ${MAESTRA_WORD[i.status] || i.status}`).join(' · ') + when, ok, you: !ok };
+}
+const metaLine = () => ({ t: "Ads: Meta isn't connected, so the board can't check them", faint: true });
 function nextStep(l) {
   const st = stepsOf(l.id), s = current(st);
   const c = l.shopify_check;
   if (c && c.verdict === 'not_ready') return shopifyLine(l);
   if (!s) return { t: 'All steps done', you: false };
   if (s.key === 'shopify') return shopifyLine(l);
+  if (s.key === 'email_sms') return maestraLine(l);
+  if (s.key === 'ads') return metaLine();
   if (NEEDS_YOU(s)) return { t: 'Needs you: approve ' + SHORT[s.key], you: true };
   if (s.status === 'waiting') return { t: 'Waiting: ' + SHORT[s.key], you: false };
   return { t: 'Next: ' + SHORT[s.key], you: false };
@@ -450,15 +484,61 @@ function segsHTML(l) {
 function bigHTML(l, now) {
   const ty = TYPES[l.type], live = isLive(l, now), go = new Date(l.go_live_at), n = nextStep(l);
   const when = live
-    ? (l.ends_at ? `Live until ${sameDay(l.ends_at, now) ? fTime(l.ends_at) : fDay(l.ends_at)}` : `Live since ${fTime(go)}`)
-    : `Goes live today at ${fTime(go)}`;
+    ? `Live since ${fTime(go)} · ${dur(now - go)}` + (l.ends_at ? ` · ends ${sameDay(l.ends_at, now) ? fTime(l.ends_at) : fDay(l.ends_at)}` : '')
+    : `Goes live at ${fTime(go)} · in ${dur(go - now)}`;
+  const facts = [shopifyLine(l), maestraLine(l), metaLine()];
   return `<button class="big${S.sel === l.id ? ' sel' : ''}" data-pick="${l.id}">
     <span class="row" style="justify-content:space-between"><span class="tag" style="color:${ty.fg}">${ty.label}</span><span class="livedot${live ? '' : ' soon'}">${when}</span></span>
     <span class="bname">${esc(l.name)}</span>
     ${l.offer || l.discount_code ? `<span class="sub">${[l.offer && esc(l.offer), l.discount_code && 'Code ' + esc(l.discount_code)].filter(Boolean).join(' · ')}</span>` : ''}
     <span class="segs">${segsHTML(l)}</span>
-    <span class="bnext${n.you ? ' you' : ''}${n.ok ? ' ok' : ''}">${esc(n.t)}</span>
-    ${n.t !== shopifyLine(l).t ? `<span class="bnext${shopifyLine(l).ok ? ' ok' : ''}" style="font-size:12.5px">${esc(shopifyLine(l).t)}</span>` : ''}</button>`;
+    <span class="facts">${facts.map((f) => `<span class="fact${f.ok ? ' ok' : f.you ? ' you' : ''}">${f.ok ? '✓' : f.you ? '!' : '·'} ${esc(f.t)}</span>`).join('')}</span></button>`;
+}
+const dur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; };
+function launchesOn(day) { return dated().filter((l) => sameDay(new Date(l.go_live_at), day)); }
+function duesOn(day) {
+  const out = [];
+  dated().forEach((l) => {
+    if (sameDay(new Date(l.go_live_at), day)) return;
+    stepsOf(l.id).filter((s) => CHIP_STEPS.includes(s.key) && s.due_at && sameDay(new Date(s.due_at), day)).forEach((s) => out.push({ l, s }));
+  });
+  return out;
+}
+function chipHTML({ l, s }) {
+  const c = stepColor(s);
+  const word = s.status === 'done' ? ' done' : s.status === 'failed' ? ' failed' : ' due';
+  return `<button class="chip" data-pick="${l.id}"><span class="dot" style="background:${s.status === 'todo' || s.status === 'waiting' ? c[1] : c[0]}"></span><span style="min-width:0"><b>${SHORT[s.key]}${word}</b><small>${esc(l.name)}</small></span></button>`;
+}
+function colHTML(day, i, extra) {
+  const today = new Date();
+  const dues = duesOn(day);
+  const cls = ['col', extra || '', sameDay(day, today) ? 'today' : '', dayKey(day) < dayKey(today) ? 'past' : '', S.over === i ? 'over' : ''].join(' ');
+  return `<div class="${cls}" data-day="${i}">
+    <div class="dayhead"><span class="dow">${fmt(day, { weekday: 'short' })}</span><span class="num">${pt(day).d}</span></div>
+    <div class="stack">${launchesOn(day).map(cardHTML).join('')}${dues.length ? `<div class="dues"><span class="duel">Due</span>${dues.map(chipHTML).join('')}</div>` : ''}</div></div>`;
+}
+// One day at a time: the focus day big in the middle, the day before small on the left, the next 5 days below.
+function dayViewHTML() {
+  const now = new Date(), focus = addDays(S.weekStart, 1), isToday = sameDay(focus, now);
+  const mine = (isToday ? S.near.filter((l) => isLive(l, now) || sameDay(l.go_live_at, now)) : []);
+  launchesOn(focus).forEach((l) => { if (!mine.some((x) => x.id === l.id)) mine.push(l); });
+  const dues = duesOn(focus);
+  const todo = dues.map(({ l, s }) => {
+    const f = s.key === 'shopify' ? shopifyLine(l) : s.key === 'email_sms' ? maestraLine(l) : metaLine();
+    const state = s.status === 'done' ? 'done' : f.ok ? 'done' : 'open';
+    return `<button class="todo ${state}" data-pick="${l.id}"><span class="tk">${state === 'done' ? '✓' : '○'}</span><span><b>${SHORT[s.key]} for ${esc(l.name)}</b><small>${esc(f.t)}</small></span></button>`;
+  }).join('');
+  const later = [2, 3, 4, 5, 6].map((i) => colHTML(addDays(S.weekStart, i), i)).join('');
+  return `<section class="dayview">
+    <div class="yday">${colHTML(addDays(S.weekStart, 0), 0, 'mini')}</div>
+    <div class="focus${S.over === 1 ? ' over' : ''}" data-day="1">
+      <div class="nowhead"><h2>${isToday ? 'Today' : fmt(focus, { weekday: 'long' })}</h2><span class="sub">${fmt(focus, { month: 'long', day: 'numeric' })}${isToday ? ' · ' + fTime(now) + ' PT' : ''}</span></div>
+      ${mine.length ? `<div class="bigs">${mine.map((l) => bigHTML(l, now)).join('')}</div>` : `<p class="muted" style="margin:0 4px">No launch ${isToday ? 'today' : 'this day'}.</p>`}
+      ${todo ? `<div class="nowhead" style="margin-top:20px"><h3>Due ${isToday ? 'today' : 'this day'}</h3><span class="sub">for upcoming launches</span></div><div class="todos">${todo}</div>` : ''}
+    </div>
+  </section>
+  <div class="nowhead" style="margin-top:26px"><h3>Next 5 days</h3></div>
+  <div class="scroller"><div class="grid five">${later}</div></div>`;
 }
 function nowHTML() {
   const now = new Date();
@@ -485,8 +565,8 @@ function signinHTML() {
 }
 
 function headerHTML() {
-  const end = addDays(S.weekStart, 6);
-  const range = fShort(S.weekStart) + ' – ' + (pt(S.weekStart).m === pt(end).m ? pt(end).d : fShort(end));
+  const focus = addDays(S.weekStart, 1);
+  const range = (sameDay(focus, new Date()) ? 'Today · ' : '') + fmt(focus, { weekday: 'long', month: 'short', day: 'numeric' });
   const live = S.connectors.filter((c) => c.mode === 'live').map((c) => c.name);
   const pill = live.length
     ? `<span class="pill live" title="These connectors are set to live">Live: ${esc(live.join(', '))}</span>`
@@ -494,9 +574,9 @@ function headerHTML() {
   return `<header class="top">
     <div class="row" style="gap:14px"><h1>Launches</h1>
       <div class="row" style="gap:4px">
-        <button class="icon" data-act="prev" aria-label="Previous week">${ICON.prev}</button>
+        <button class="icon" data-act="prev" aria-label="Previous day">${ICON.prev}</button>
         <span class="range">${range}</span>
-        <button class="icon" data-act="next" aria-label="Next week">${ICON.next}</button>
+        <button class="icon" data-act="next" aria-label="Next day">${ICON.next}</button>
         <button class="ghost" data-act="today">Today</button>
       </div></div>
     <div class="row">${pill}
@@ -733,7 +813,7 @@ async function submitAdd(form) {
   if (error) { toast(error.message, true); return; }
   if (S.admin && v('f_wait')) await db.from('launch_private').insert({ launch_id: data.id, waiting_on: 'Waiting on ' + v('f_wait').replace(/^waiting on /i, '') });
   document.getElementById('addDlg').close();
-  S.weekStart = mondayOf(go); S.sel = data.id; S.showLog = false;
+  S.weekStart = stripStart(go); S.sel = data.id; S.showLog = false;
   await load();
   toast(`${row.name} added. Shopify due ${fDay(addDays(go, -3))}.`);
 }
@@ -743,9 +823,9 @@ document.addEventListener('click', async (e) => {
   const t = e.target.closest('button');
   if (!t) return;
   const act = t.dataset.act;
-  if (act === 'prev') { S.weekStart = addDays(S.weekStart, -7); S.sel = null; return load(); }
-  if (act === 'next') { S.weekStart = addDays(S.weekStart, 7); S.sel = null; return load(); }
-  if (act === 'today') { S.weekStart = mondayOf(new Date()); return load(); }
+  if (act === 'prev') { S.weekStart = addDays(S.weekStart, -1); S.sel = null; return load(); }
+  if (act === 'next') { S.weekStart = addDays(S.weekStart, 1); S.sel = null; return load(); }
+  if (act === 'today') { S.weekStart = stripStart(new Date()); return load(); }
   if (act === 'add') return openAdd();
   if (act === 'cancelAdd') return document.getElementById('addDlg').close();
   if (act === 'close') { S.sel = null; return render(); }
@@ -794,13 +874,13 @@ document.addEventListener('dragstart', (e) => {
   try { e.dataTransfer.setData('text/plain', S.drag); e.dataTransfer.effectAllowed = 'move'; } catch {}
   requestAnimationFrame(() => c.classList.add('drag'));
 });
-document.addEventListener('dragend', () => { S.drag = null; S.over = null; document.querySelectorAll('.col.over').forEach((c) => c.classList.remove('over')); document.querySelectorAll('.card.drag').forEach((c) => c.classList.remove('drag')); });
+document.addEventListener('dragend', () => { S.drag = null; S.over = null; document.querySelectorAll('[data-day].over').forEach((c) => c.classList.remove('over')); document.querySelectorAll('.card.drag').forEach((c) => c.classList.remove('drag')); });
 document.addEventListener('dragover', (e) => {
   const col = e.target.closest?.('[data-day]');
   if (!col || !S.drag) return;
   e.preventDefault();
   const i = +col.dataset.day;
-  if (S.over !== i) { document.querySelectorAll('.col.over').forEach((c) => c.classList.remove('over')); col.classList.add('over'); S.over = i; }
+  if (S.over !== i) { document.querySelectorAll('[data-day].over').forEach((c) => c.classList.remove('over')); col.classList.add('over'); S.over = i; }
 });
 document.addEventListener('drop', (e) => {
   const col = e.target.closest?.('[data-day]');
@@ -809,6 +889,9 @@ document.addEventListener('drop', (e) => {
   const id = S.drag; S.drag = null; S.over = null;
   moveLaunch(id, +col.dataset.day);
 });
+
+// Keep "Live since" and the clock current: redraw once a minute, unless something is mid-action.
+setInterval(() => { if (S.session && S.allowed && !S.busy && !S.drag && !document.querySelector('dialog[open]') && !document.activeElement?.matches?.('input,textarea,select')) render(); }, 60000);
 
 // ---- Start -----------------------------------------------------------------
 let channel;
