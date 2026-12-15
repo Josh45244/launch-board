@@ -187,6 +187,27 @@ dialog::backdrop{background:rgba(10,10,10,.35)}
 .traycards{display:flex;gap:8px;flex-wrap:wrap;padding-bottom:12px}
 /* Live now band */
 .now{margin-bottom:22px}
+.tabs{display:inline-flex;background:var(--inset);border-radius:999px;padding:3px}
+.tabs button{border:0;background:transparent;border-radius:999px;padding:6px 14px;font-size:14px;font-weight:600;color:var(--faint);cursor:pointer}
+.tabs button.on{background:var(--card,#fff);color:inherit;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:14px;margin-bottom:18px}
+.pblock{background:var(--card,#fff);border-radius:20px;padding:22px 24px;display:flex;flex-direction:column;gap:12px}
+.pblock.done{opacity:.6}
+.phead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.phead h3{margin:0;font-size:24px;letter-spacing:-.03em}
+.folder{font-size:13px;font-weight:600;color:#72243E;background:#FBEAF0;border-radius:999px;padding:5px 11px;text-decoration:none;white-space:nowrap}
+.pdue{font-size:15px;font-weight:600;color:#72243E}.pdue.late{color:var(--fail)}
+.pcounts{display:flex;flex-wrap:wrap;gap:6px}
+.pc{font-size:14px;border-radius:999px;padding:5px 12px;background:var(--inset);color:var(--faint)}
+.pc b{font-weight:700}.pc.ready{background:#FAEEDA;color:#633806}.pc.shot{background:#FBEAF0;color:#72243E}
+.pships{display:flex;flex-direction:column;gap:4px}
+.pships a{font-size:13.5px;color:#0C447C;text-decoration:none}
+.plist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.plist li{display:flex;align-items:center;gap:8px;font-size:14px}
+.plist .pn{flex:1;min-width:0}.plist .ps{color:var(--faint);font-size:13px;white-space:nowrap}
+.plist a{font-size:12.5px;color:var(--faint)}
+.pdot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--line)}
+.pdot.shot{background:#D4537E}.pdot.ready{background:#EF9F27}
 .big{padding:0;gap:0}
 .big.mgbig{padding:22px 24px;gap:12px}
 .bighit{all:unset;cursor:pointer;display:flex;flex-direction:column;gap:12px;padding:24px 26px 18px}
@@ -313,6 +334,7 @@ const S = {
   weekStart: null, // set once the time helpers below exist
   launches: [], near: [], steps: [], log: [], priv: {}, connectors: [],
   sel: null, step: null, open: {}, showLog: false, drag: null, over: null, busy: false,
+  view: location.hash === '#photos' ? 'photos' : 'today', ships: [],
 };
 
 // ---- Helpers ---------------------------------------------------------------
@@ -372,7 +394,7 @@ async function load() {
   const from = addDays(S.weekStart, -7).toISOString();
   const to = addDays(S.weekStart, 14).toISOString();
   const now = new Date().toISOString(), today = todayStart();
-  const [l, c, soon, running, mg, mp, linked] = await Promise.all([
+  const [l, c, soon, running, mg, mp, linked, sh] = await Promise.all([
     db.from('launches').select('*').or(`go_live_at.is.null,and(go_live_at.gte.${from},go_live_at.lt.${to})`).order('go_live_at', { nullsFirst: true }),
     db.from('connectors').select('*').order('name'),
     // For the "Live now" band, whatever week the calendar shows: today plus the next few days, and sales still running.
@@ -381,8 +403,9 @@ async function load() {
     db.from('monday_groups').select('*').order('ord'),
     db.from('monday_products').select('*'),
     db.from('launches').select('monday_group').not('monday_group', 'is', null),
+    db.from('flexport_shipments').select('*').order('est_delivery', { nullsFirst: false }),
   ]);
-  S.mg = mg.data ?? []; S.mp = mp.data ?? [];
+  S.mg = mg.data ?? []; S.mp = mp.data ?? []; S.ships = sh?.data ?? [];
   S.linkedGroups = new Set((linked.data ?? []).map((x) => x.monday_group));
   S.launches = l.data ?? [];
   S.connectors = c.data ?? [];
@@ -482,7 +505,9 @@ function render() {
     app.innerHTML = `<div class="center"><div class="signin"><h2>Not on the list yet</h2><p class="muted">${esc(S.session.user.email)} isn't allowed on the Launch Board. Ask Josh to add you.</p><button class="second" data-act="signout">Sign out</button></div></div>`;
     return;
   }
-  app.innerHTML = `<div class="wrap">${headerHTML()}${dayViewHTML()}${trayHTML()}${panelHTML()}</div>`;
+  app.innerHTML = S.view === 'photos'
+    ? `<div class="wrap">${headerHTML()}${photoViewHTML()}</div>`
+    : `<div class="wrap">${headerHTML()}${dayViewHTML()}${trayHTML()}${panelHTML()}</div>`;
 }
 
 // ---- Live now: the top band. Bigger cards for what's live, then the next few days. ----
@@ -556,6 +581,45 @@ function bigHTML(l, now) {
       <div class="facts">${facts.map((f) => `<span class="fact${f.ok ? ' ok' : f.you ? ' you' : ''}">${f.ok ? '✓' : f.you ? '!' : '·'} ${esc(f.t.replace(/^✓\s*/, ''))}</span>`).join('')}</div>
       ${l.offer || l.discount_code ? `<div class="sub">${[l.offer && esc(l.offer), l.discount_code && 'Code ' + esc(l.discount_code)].filter(Boolean).join(' · ')}</div>` : ''}
       ${l.monday_group ? tilesHTML(mProducts(l.monday_group), true) : ''}</details></div>`;
+}
+// ---- Photography: looks months ahead, one block per upcoming collection ----
+const PHOTO_WEEKS = 13, PHOTOS_DUE_DAYS = 21; // photos wanted 3 weeks before release, so listings and ads have time
+const relDate = (d) => new Date(d + 'T20:00:00Z');
+const cleanTitle = (t) => t.replace(/\s+(S|M|S\s*&\s*M)?\s*(release)?\s*\(?\d{1,2}\/\d{1,2}\)?.*$/i, '').replace(/\s+(S|M)$/,'').trim() || t;
+function photoState(p) {
+  if (p.flatlay === 'Done' || (p.photo_count ?? 0) > 0) return 'shot';
+  if (SAMPLE_OK.includes(p.sample) || p.madlyn_recv === 'YES') return 'ready';
+  return 'waiting';
+}
+const PSTATE = { shot: ['Shot', 't-photo'], ready: ['Ready to shoot', 't-sample'], waiting: ['Waiting on sample', 'quiet'] };
+function photoViewHTML() {
+  const now = new Date(), until = addDays(now, PHOTO_WEEKS * 7);
+  const groups = (S.mg || []).filter((g) => g.release_on && relDate(g.release_on) >= addDays(now, -3) && relDate(g.release_on) <= until)
+    .sort((a, b) => a.release_on.localeCompare(b.release_on))
+    .map((g) => ({ g, ps: mProducts(g.id).filter((p) => !/^packaging/i.test(p.name)) })).filter((x) => x.ps.length);
+  const blocks = groups.map(({ g, ps }) => {
+    const rel = relDate(g.release_on), due = addDays(rel, -PHOTOS_DUE_DAYS);
+    const n = { shot: 0, ready: 0, waiting: 0 }; ps.forEach((p) => n[photoState(p)]++);
+    const weeks = Math.round((due - now) / 864e5 / 7);
+    const dueTxt = due < now ? `Photos were due ${fShort(due)}` : `Photos due ${fShort(due)} · ${weeks <= 1 ? 'this week' : 'in ' + weeks + ' weeks'}`;
+    const late = due < now && n.shot < ps.length;
+    const ships = (S.ships || []).filter((x) => x.monday_group === g.id);
+    const folder = g.drive_folder_id ? `<a class="folder" href="https://drive.google.com/drive/folders/${esc(g.drive_folder_id)}" target="_blank" rel="noopener">Photo folder ↗</a>` : '';
+    const rows = ps.map((p) => { const st = photoState(p); return `<li><span class="pdot ${st}"></span><span class="pn">${esc(p.name)}</span><span class="ps">${PSTATE[st][0]}${p.photo_count ? ' · ' + p.photo_count + ' in Drive' : ''}</span>${p.drive_folder_id ? `<a href="https://drive.google.com/drive/folders/${esc(p.drive_folder_id)}" target="_blank" rel="noopener">folder ↗</a>` : ''}</li>`; }).join('');
+    return `<section class="pblock${n.shot === ps.length ? ' done' : ''}">
+      <div class="phead"><div><h3>${esc(cleanTitle(g.title))}</h3><span class="sub">Releases ${fShort(rel)}</span></div>${folder}</div>
+      <div class="pdue${late ? ' late' : ''}">${n.shot === ps.length ? '✓ All shot' : dueTxt}</div>
+      <div class="pcounts">${['ready', 'waiting', 'shot'].filter((k) => n[k]).map((k) => `<span class="pc ${k}"><b>${n[k]}</b> ${PSTATE[k][0].toLowerCase()}</span>`).join('')}</div>
+      ${ships.length ? `<div class="pships">${ships.map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">✈ ${esc(x.name)} · ${x.est_delivery ? 'arrives ' + fShort(relDate(x.est_delivery)) : esc(x.status)}</a>`).join('')}</div>` : ''}
+      <details class="more" data-open="ph-${g.id}"${S.open['ph-' + g.id] ? ' open' : ''}><summary>${ps.length} products</summary><ul class="plist">${rows}</ul></details>
+    </section>`;
+  }).join('');
+  const arriving = (S.ships || []).filter((x) => !x.monday_group);
+  const checked = (S.ships || [])[0]?.checked_at;
+  return `<div class="nowhead" style="margin:6px 4px 14px"><h2>Photography</h2><span class="sub">next ${PHOTO_WEEKS} weeks · photos due ${PHOTOS_DUE_DAYS / 7} weeks before release · from Monday</span></div>
+    <div class="pgrid">${blocks || '<p class="muted">Nothing releasing in the next few months.</p>'}</div>
+    ${arriving.length ? `<details class="tray" data-open="arr"${S.open.arr ? ' open' : ''}><summary class="trayhead">Other shipments on the way <b>${arriving.length}</b><span>From Flexport${checked ? ' · checked ' + fDay(checked) : ''}. Not matched to a collection by name.</span></summary>
+      <ul class="plist" style="padding:6px 18px 16px">${arriving.map((x) => `<li><span class="pn"><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a></span><span class="ps">${x.est_delivery ? 'arrives ' + fShort(relDate(x.est_delivery)) : esc(x.status)}</span></li>`).join('')}</ul></details>` : ''}`;
 }
 // ---- Monday products (read-only copy of the New Product Development board) ----
 const NOT_PRODUCT = /^(new item|bundles?|collection board|books|ideas|examples|design|link to photos|current collection|photo inspo)$/i;
@@ -675,12 +739,13 @@ function headerHTML() {
     : `<span class="pill" title="Nothing touches Shopify, Maestra, Slack or Meta. The board only logs what it would do.">Practice mode</span>`;
   return `<header class="top">
     <div class="row" style="gap:14px"><h1>Launches</h1>
-      <div class="row" style="gap:4px">
+      <div class="tabs"><button class="${S.view === 'today' ? 'on' : ''}" data-act="view-today">Today</button><button class="${S.view === 'photos' ? 'on' : ''}" data-act="view-photos">Photography</button></div>
+      ${S.view === 'photos' ? '' : `<div class="row" style="gap:4px">
         <button class="icon" data-act="prev" aria-label="Previous day">${ICON.prev}</button>
         <span class="range">${range}</span>
         <button class="icon" data-act="next" aria-label="Next day">${ICON.next}</button>
         <button class="ghost" data-act="today">Today</button>
-      </div></div>
+      </div>`}</div>
     <div class="row">${pill}
       ${demoOK() ? `<button class="ghost" data-sim="new_products"${S.busy ? ' disabled' : ''} title="Practice only. Pretends 2 new draft products were added in Shopify.">Simulate Shopify</button>` : ''}
       <button class="primary" data-act="add">${ICON.plus} Add launch</button>
@@ -930,6 +995,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'prev') { S.weekStart = addDays(S.weekStart, -1); S.sel = null; return load(); }
   if (act === 'next') { S.weekStart = addDays(S.weekStart, 1); S.sel = null; return load(); }
   if (act === 'today') { S.weekStart = stripStart(new Date()); return load(); }
+  if (act === 'view-today' || act === 'view-photos') { S.view = act.slice(5); history.replaceState(null, '', S.view === 'photos' ? '#photos' : location.pathname); return render(); }
   if (act === 'add') return openAdd();
   if (act === 'cancelAdd') return document.getElementById('addDlg').close();
   if (act === 'close') { S.sel = null; S.selG = null; return render(); }
