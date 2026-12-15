@@ -492,7 +492,7 @@ function bigHTML(l, now) {
     <span class="bname">${esc(l.name)}</span>
     ${l.offer || l.discount_code ? `<span class="sub">${[l.offer && esc(l.offer), l.discount_code && 'Code ' + esc(l.discount_code)].filter(Boolean).join(' · ')}</span>` : ''}
     <span class="segs">${segsHTML(l)}</span>
-    <span class="facts">${facts.map((f) => `<span class="fact${f.ok ? ' ok' : f.you ? ' you' : ''}">${f.ok ? '✓' : f.you ? '!' : '·'} ${esc(f.t)}</span>`).join('')}</span></button>`;
+    <span class="facts">${facts.map((f) => `<span class="fact${f.ok ? ' ok' : f.you ? ' you' : ''}">${f.ok ? '✓' : f.you ? '!' : '·'} ${esc(f.t.replace(/^✓\s*/, ''))}</span>`).join('')}</span></button>`;
 }
 const dur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; };
 function launchesOn(day) { return dated().filter((l) => sameDay(new Date(l.go_live_at), day)); }
