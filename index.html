@@ -187,6 +187,32 @@ dialog::backdrop{background:rgba(10,10,10,.35)}
 .traycards{display:flex;gap:8px;flex-wrap:wrap;padding-bottom:12px}
 /* Live now band */
 .now{margin-bottom:22px}
+.big{padding:0;gap:0}
+.big.mgbig{padding:22px 24px;gap:12px}
+.bighit{all:unset;cursor:pointer;display:flex;flex-direction:column;gap:12px;padding:24px 26px 18px}
+.bighit .bname{font-size:clamp(28px,2.6vw,38px)}
+.dots{display:flex;flex-wrap:wrap;gap:6px}
+.dotp{font-size:13.5px;font-weight:600;border-radius:999px;padding:5px 12px}
+.dotp.teal{background:#E1F5EE;color:#085041}.dotp.purple{background:#EEEDFE;color:#3C3489}
+.dotp.coral{background:#FAECE7;color:#712B13}.dotp.blue{background:#E6F1FB;color:#0C447C}
+.dotp.quiet{background:var(--inset);color:var(--faint)}
+.dotp.you{box-shadow:inset 0 0 0 1.5px currentColor}
+details.more{padding:0 26px 18px}
+details.more>summary,details.dues>summary{cursor:pointer;list-style:none;font-size:13px;font-weight:600;color:var(--faint);display:inline-flex;align-items:center;gap:6px}
+details.more>summary::before,details.dues>summary::before{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+details[open].more>summary::before,details[open].dues>summary::before{transform:rotate(45deg)}
+details.more[open]>summary{margin-bottom:12px}
+details.more .facts,details.more .tiles{margin-bottom:10px}
+details.dues{margin-top:6px;padding:8px 4px 0;border-top:1px solid var(--line)}
+details.dues[open]>summary{margin-bottom:6px}
+.tdot{width:8px;height:8px;border-radius:50%;flex:none}
+.ctop{justify-content:flex-start !important}
+.ctime{margin-left:auto}
+.flag{font-size:11px;font-weight:700;color:var(--fail);background:var(--failBg);border-radius:999px;padding:0 6px}
+.card .cname{font-size:15.5px}
+.todo{padding:12px 14px}
+.todo b{display:inline;font-size:15px}
+.todo span{font-size:15px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:6px}
 .tile{border-radius:12px;padding:9px 11px;display:flex;flex-direction:column;gap:1px}
 .tile b{font-size:12px;font-weight:600;letter-spacing:.01em}
@@ -505,21 +531,30 @@ function segsHTML(l) {
     return `<span${bg ? ` style="background:${bg}"` : ''}></span>`;
   }).join('');
 }
+// One glance: when, what, and four status dots. Everything else sits behind "Details".
+function statusDots(l) {
+  const d = [['Shopify', shopifyLine(l), 'teal'], ['Email', maestraLine(l), 'purple'], ['Ads', metaLine(), 'coral']];
+  if (l.monday_group && mProducts(l.monday_group).length) {
+    const ps = mProducts(l.monday_group), shot = ps.filter((p) => p.flatlay === 'Done').length;
+    d.push(['Products', { t: `${ps.length} on Monday · ${shot} photographed`, ok: shot === ps.length, you: false }, 'blue']);
+  }
+  return d.map(([k, f, c]) => `<span class="dotp ${c}${f.ok ? ' ok' : f.you ? ' you' : ' quiet'}" title="${esc(f.t)}">${f.ok ? '✓' : f.you ? '!' : '·'} ${k}</span>`).join('');
+}
 function bigHTML(l, now) {
-  const ty = TYPES[l.type], live = isLive(l, now), go = new Date(l.go_live_at), n = nextStep(l);
-  const when = live
-    ? `Live since ${fTime(go)} · ${dur(now - go)}` + (l.ends_at ? ` · ends ${sameDay(l.ends_at, now) ? fTime(l.ends_at) : fDay(l.ends_at)}` : '')
-    : `Goes live at ${fTime(go)} · in ${dur(go - now)}`;
+  const live = isLive(l, now), go = new Date(l.go_live_at);
+  const when = live ? `Live · ${dur(now - go)}` : `${fTime(go)} · in ${dur(go - now)}`;
   const facts = [shopifyLine(l), maestraLine(l), metaLine()];
   const g = l.monday_group && mGroup(l.monday_group);
   if (g?.release_on && dayKey(new Date(g.release_on + 'T20:00:00Z')) !== dayKey(go)) facts.push({ t: `Monday says this releases ${fShort(g.release_on + 'T20:00:00Z')}`, you: true });
-  return `<button class="big${S.sel === l.id ? ' sel' : ''}" data-pick="${l.id}">
-    <span class="row" style="justify-content:space-between"><span class="tag" style="color:${ty.fg}">${ty.label}</span><span class="livedot${live ? '' : ' soon'}">${when}</span></span>
-    <span class="bname">${esc(l.name)}</span>
-    ${l.offer || l.discount_code ? `<span class="sub">${[l.offer && esc(l.offer), l.discount_code && 'Code ' + esc(l.discount_code)].filter(Boolean).join(' · ')}</span>` : ''}
-    <span class="segs">${segsHTML(l)}</span>
-    ${l.monday_group ? tilesHTML(mProducts(l.monday_group), true) : ''}
-    <span class="facts">${facts.map((f) => `<span class="fact${f.ok ? ' ok' : f.you ? ' you' : ''}">${f.ok ? '✓' : f.you ? '!' : '·'} ${esc(f.t.replace(/^✓\s*/, ''))}</span>`).join('')}</span></button>`;
+  return `<div class="big${S.sel === l.id ? ' sel' : ''}">
+    <button class="bighit" data-pick="${l.id}">
+      <span class="livedot${live ? '' : ' soon'}">${when}</span>
+      <span class="bname">${esc(l.name)}</span>
+      <span class="dots">${statusDots(l)}</span></button>
+    <details class="more" data-open="more-${l.id}"${S.open['more-' + l.id] ? ' open' : ''}><summary>Details</summary>
+      <div class="facts">${facts.map((f) => `<span class="fact${f.ok ? ' ok' : f.you ? ' you' : ''}">${f.ok ? '✓' : f.you ? '!' : '·'} ${esc(f.t.replace(/^✓\s*/, ''))}</span>`).join('')}</div>
+      ${l.offer || l.discount_code ? `<div class="sub">${[l.offer && esc(l.offer), l.discount_code && 'Code ' + esc(l.discount_code)].filter(Boolean).join(' · ')}</div>` : ''}
+      ${l.monday_group ? tilesHTML(mProducts(l.monday_group), true) : ''}</details></div>`;
 }
 // ---- Monday products (read-only copy of the New Product Development board) ----
 const NOT_PRODUCT = /^(new item|bundles?|collection board|books|ideas|examples|design|link to photos|current collection|photo inspo)$/i;
@@ -580,7 +615,7 @@ function colHTML(day, i, extra) {
   const cls = ['col', extra || '', sameDay(day, today) ? 'today' : '', dayKey(day) < dayKey(today) ? 'past' : '', S.over === i ? 'over' : ''].join(' ');
   return `<div class="${cls}" data-day="${i}">
     <div class="dayhead"><span class="dow">${fmt(day, { weekday: 'short' })}</span><span class="num">${pt(day).d}</span></div>
-    <div class="stack">${launchesOn(day).map(cardHTML).join('')}${mgOn(day).map((g) => mgCardHTML(g)).join('')}${dues.length ? `<div class="dues"><span class="duel">Due</span>${dues.map(chipHTML).join('')}</div>` : ''}</div></div>`;
+    <div class="stack">${launchesOn(day).map(cardHTML).join('')}${mgOn(day).map((g) => mgCardHTML(g)).join('')}${dues.length ? `<details class="dues" data-open="due-${dayKey(day)}"${S.open['due-' + dayKey(day)] ? ' open' : ''}><summary>${dues.length} due</summary>${dues.map(chipHTML).join('')}</details>` : ''}</div></div>`;
 }
 // One day at a time: the focus day big in the middle, the day before small on the left, the next 5 days below.
 function dayViewHTML() {
@@ -588,18 +623,19 @@ function dayViewHTML() {
   const mine = (isToday ? S.near.filter((l) => isLive(l, now) || sameDay(l.go_live_at, now)) : []);
   launchesOn(focus).forEach((l) => { if (!mine.some((x) => x.id === l.id)) mine.push(l); });
   const dues = duesOn(focus);
-  const todo = dues.map(({ l, s }) => {
+  const rows = dues.map(({ l, s }) => {
     const f = s.key === 'shopify' ? shopifyLine(l) : s.key === 'email_sms' ? maestraLine(l) : metaLine();
-    const state = s.status === 'done' ? 'done' : f.ok ? 'done' : 'open';
-    return `<button class="todo ${state}" data-pick="${l.id}"><span class="tk">${state === 'done' ? '✓' : '○'}</span><span><b>${SHORT[s.key]} for ${esc(l.name)}</b><small>${esc(f.t)}</small></span></button>`;
-  }).join('');
+    return { l, s, f, done: s.status === 'done' || f.ok };
+  });
+  const open = rows.filter((r) => !r.done), closed = rows.length - open.length;
+  const todo = open.map(({ l, s, f }) => `<button class="todo open" data-pick="${l.id}" title="${esc(f.t)}"><span class="tk">○</span><span><b>${SHORT[s.key]}</b> · ${esc(l.name)}</span></button>`).join('');
   const later = [2, 3, 4, 5, 6].map((i) => colHTML(addDays(S.weekStart, i), i)).join('');
   return `<section class="dayview">
     <div class="yday">${colHTML(addDays(S.weekStart, 0), 0, 'mini')}</div>
     <div class="focus${S.over === 1 ? ' over' : ''}" data-day="1">
-      <div class="nowhead"><h2>${isToday ? 'Today' : fmt(focus, { weekday: 'long' })}</h2><span class="sub">${fmt(focus, { month: 'long', day: 'numeric' })}${isToday ? ' · ' + fTime(now) + ' PT' : ''}</span></div>
+      <div class="nowhead"><h2>${isToday ? 'Today' : fmt(focus, { weekday: 'long' })}</h2><span class="sub">${fmt(focus, { month: 'long', day: 'numeric' })}${isToday ? ' · ' + fTime(now) : ''}</span></div>
       ${mine.length || mgOn(focus).length ? `<div class="bigs">${mine.map((l) => bigHTML(l, now)).join('')}${mgOn(focus).map((g) => mgCardHTML(g, true)).join('')}</div>` : `<p class="muted" style="margin:0 4px">No launch ${isToday ? 'today' : 'this day'}.</p>`}
-      ${todo ? `<div class="nowhead" style="margin-top:20px"><h3>Due ${isToday ? 'today' : 'this day'}</h3><span class="sub">for upcoming launches</span></div><div class="todos">${todo}</div>` : ''}
+      ${rows.length ? `<div class="nowhead" style="margin-top:22px"><h3>${open.length ? 'Needs doing' : 'All caught up'}</h3>${closed ? `<span class="sub">${closed} already done</span>` : ''}</div>${todo ? `<div class="todos">${todo}</div>` : ''}` : ''}
     </div>
   </section>
   <div class="nowhead" style="margin-top:26px"><h3>Next 5 days</h3></div>
@@ -685,18 +721,11 @@ function daysHTML() {
 }
 
 function cardHTML(l) {
-  const ty = TYPES[l.type];
-  const st = stepsOf(l.id);
-  const done = st.filter((s) => s.status === 'done').length;
-  const segs = segsHTML(l);
-  const w = l.waiting_on ? 'Waiting on ' + l.waiting_on.replace(/^waiting on /i, '').replace(/^./, (c) => c.toLowerCase()) : S.admin && S.priv[l.id];
-  const wait = w ? `<span class="wait">${esc(w)}</span>` : '';
-  // A failed practice live check isn't a fact about the store, so it isn't flagged here.
-  const failed = st.some((s) => s.status === 'failed' && s.key !== 'live_check') || l.shopify_check?.verdict === 'not_ready' ?`<span class="wait" style="background:var(--failBg);color:var(--fail)">Needs a look</span>` : '';
-  return `<button class="card${S.sel === l.id ? ' sel' : ''}${S.drag === l.id ? ' drag' : ''}" draggable="true" data-launch="${l.id}" aria-pressed="${S.sel === l.id}" style="--tc:${ty.fg}">
-    <span class="ctop"><span class="tag" style="color:${ty.fg}">${ty.label}</span>${l.go_live_at ? `<span class="ctime">${fTime(l.go_live_at)}</span>` : ''}</span>
-    <span class="cname">${esc(l.name)}</span>
-    <span class="segs" role="img" aria-label="${done} of 6 steps done">${segs}</span>${l.monday_group && mProducts(l.monday_group).length ? `<span class="mline">${mProducts(l.monday_group).length} products on Monday</span>` : ''}${wait}${failed}</button>`;
+  const ty = TYPES[l.type], st = stepsOf(l.id);
+  const flag = st.some((s) => s.status === 'failed' && s.key !== 'live_check') || l.shopify_check?.verdict === 'not_ready';
+  return `<button class="card${S.sel === l.id ? ' sel' : ''}${S.drag === l.id ? ' drag' : ''}" draggable="true" data-launch="${l.id}" aria-pressed="${S.sel === l.id}" title="${esc(ty.label)}">
+    <span class="ctop"><span class="tdot" style="background:${ty.fg}"></span>${l.go_live_at ? `<span class="ctime">${fTime(l.go_live_at)}</span>` : ''}${flag ? '<span class="flag">!</span>' : ''}</span>
+    <span class="cname">${esc(l.name)}</span></button>`;
 }
 
 function actionFor(l, st) {
