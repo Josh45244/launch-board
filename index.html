@@ -282,7 +282,7 @@ details.dues[open]>summary{margin-bottom:6px}
 .big.sel,.nx.sel{box-shadow:0 0 0 2px var(--ink)}
 .bname{font-size:clamp(22px,2vw,28px);font-weight:600;letter-spacing:-.04em;line-height:1.1}
 .big .segs span{height:6px;border-radius:3px}
-.livedot{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:13.5px;color:var(--fail)}
+.livedot{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:13.5px;color:#16a34a}
 .livedot::before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor;animation:pulse 1.6s ease-in-out infinite}
 .livedot.soon{color:var(--human-ink)}
 .livedot.soon::before{animation:none}
@@ -357,7 +357,9 @@ const fDay = (d) => fmt(d, { weekday: 'short', month: 'short', day: 'numeric' })
 const fShort = (d) => fmt(d, { month: 'short', day: 'numeric' });
 const fAt = (d) => fShort(d) + ' · ' + fTime(d);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const stepsOf = (id) => S.steps.filter((s) => s.launch_id === id).sort((a, b) => a.idx - b.idx);
+// No FB ads in the sheet for this day = no Ads step on the board.
+const noAds = (l) => !!(l && l.sheet_key && !(l.ads || '').trim());
+const stepsOf = (id) => S.steps.filter((s) => s.launch_id === id && !(s.key === 'ads' && (s.detail?.skipped || noAds(byId(id))))).sort((a, b) => a.idx - b.idx);
 const current = (st) => st.find((s) => s.status !== 'done');
 const NEXT_DAYS = 3; // "Next up" looks this many days past today
 function todayStart() { const p = pt(new Date()); return ptToUtc(p.y, p.m, p.d, 0, 0); }
@@ -559,7 +561,7 @@ function segsHTML(l) {
 }
 // One glance: when, what, and four status dots. Everything else sits behind "Details".
 function statusDots(l) {
-  const d = [['Shopify', shopifyLine(l), 'teal'], ['Email', maestraLine(l), 'purple'], ['Ads', metaLine(), 'coral']];
+  const d = [['Shopify', shopifyLine(l), 'teal'], ['Email', maestraLine(l), 'purple'], ...(noAds(l) ? [] : [['Ads', metaLine(), 'coral']])];
   if (l.monday_group && mProducts(l.monday_group).length) {
     const ps = mProducts(l.monday_group), shot = ps.filter((p) => p.flatlay === 'Done').length;
     d.push(['Products', { t: `${ps.length} on Monday · ${shot} photographed`, ok: shot === ps.length, you: false }, 'blue']);
@@ -569,7 +571,7 @@ function statusDots(l) {
 function bigHTML(l, now) {
   const live = isLive(l, now), go = new Date(l.go_live_at);
   const when = live ? `Live · ${dur(now - go)}` : `${fTime(go)} · in ${dur(go - now)}`;
-  const facts = [shopifyLine(l), maestraLine(l), metaLine()];
+  const facts = [shopifyLine(l), maestraLine(l), ...(noAds(l) ? [] : [metaLine()])];
   const g = l.monday_group && mGroup(l.monday_group);
   if (g?.release_on && dayKey(new Date(g.release_on + 'T20:00:00Z')) !== dayKey(go)) facts.push({ t: `Monday says this releases ${fShort(g.release_on + 'T20:00:00Z')}`, you: true });
   return `<div class="big${S.sel === l.id ? ' sel' : ''}">
